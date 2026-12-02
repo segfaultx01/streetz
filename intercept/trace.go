@@ -33,9 +33,6 @@ type tracedCall struct {
 	complete  completion
 }
 
-// Trace belongs to ONE Prompt invocation. SDK v0.3.6 hooks omit the tool ID;
-// correlate only when exactly one outstanding event has matching input. Never
-// guess between simultaneous identical requests, even when results arrive FIFO.
 type Trace struct {
 	mu      sync.Mutex
 	runID   string
@@ -84,8 +81,6 @@ func (t *Trace) Start(id, tool string, input []byte) {
 	t.append(db.InterceptContextEntry{Kind: "tool_use", Tool: tool, ToolUseID: id, Text: string(input)})
 }
 
-// WithCall claims the event before model review starts, so subsequent tools
-// cannot change this approval's context while the judge is running.
 func WithCall(ctx context.Context, tool string, input []byte) context.Context {
 	t, _ := ctx.Value(traceKey{}).(*Trace)
 	a := db.InterceptAudit{Correlation: "unavailable", InputDigest: digestInput(input), CapturedAt: time.Now().UTC()}
@@ -138,8 +133,6 @@ func (t *Trace) Complete(id, output string, isError bool) {
 	c.complete(status, out, cut)
 }
 
-// Finish marks missing results unknown, never successful. The tool may have
-// been interrupted or its final event lost; this is distinct from a tool error.
 func (t *Trace) Finish() {
 	t.mu.Lock()
 	calls := t.calls
@@ -147,7 +140,7 @@ func (t *Trace) Finish() {
 	t.mu.Unlock()
 	for _, c := range calls {
 		if c.complete != nil {
-			c.complete("unknown", "执行结束但未收到工具结果", false)
+			c.complete("unknown", "Execution finished without receiving a tool result", false)
 		}
 	}
 }
@@ -167,9 +160,6 @@ func auditFor(ctx context.Context, dec Decision, input []byte, status string) *d
 		if a.Correlation != "exact" {
 			a.ExecutionStatus = "unknown"
 		}
-		// Keep the exact model input for EVERY model verdict, including automatic
-		// allows. Raw audit history is not model input. Preserve the existing
-		// lightweight allow-retention policy; render the saved input directly.
 		a.UserMessage, a.UserTruncated = "", false
 		a.Context, a.ContextTruncated = nil, false
 	}

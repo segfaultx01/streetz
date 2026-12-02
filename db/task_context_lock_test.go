@@ -422,9 +422,6 @@ func TestDeleteProfileRetriesReferenceCommittedAfterInitialScan(t *testing.T) {
 		_ = d.DeleteProfile(profileID)
 	})
 
-	// Keep the new reference uncommitted while deletion takes its initial
-	// READ COMMITTED snapshot. The task is therefore absent from the first lock
-	// set, while its FK KEY SHARE lock makes deletion wait at the profile row.
 	referenceTx, err := d.Begin()
 	if err != nil {
 		t.Fatal(err)

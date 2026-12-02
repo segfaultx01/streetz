@@ -14,26 +14,12 @@ import (
 	"github.com/Autumn-27/norma/llm"
 )
 
-// captureRun drives one agent turn-to-completion over Session.Prompt and emits a
-// coalesced ActivityRecord per execution step (tool_use / tool_result / text /
-// thinking / result). It is shared by every LLM agent in the system (worker,
-// planner, …) so their execution is visible instead of a black box — the old
-// agentcore.Run discarded every event. The emitted records carry only
-// Kind/Tool/ToolUseID/IsError/Summary/Detail; the caller's emit fills in
-// IntentID/Worker. Returns the final assistant text + terminal error.
-//
-// KindText/KindThinking arrive as streaming deltas (one event per fragment); a
-// contiguous run is coalesced into a single record so the trace shows whole
-// messages, not dozens of fragments.
 func captureRun(ctx context.Context, opts agentcore.Options, input string, emit func(db.Activity)) (string, harness.TerminalReason, error) {
 	s := newAgentSession(opts)
-	defer s.Close() // release the session's background-task manager (temp dir + processes)
+	defer s.Close()
 	return captureRunSession(ctx, s, input, emit)
 }
 
-// captureRunSession is captureRun over an existing session, so a caller can run
-// multiple prompts on the SAME conversation (e.g. a settlement round that reuses
-// the worker's accumulated context after the main run hit max_turns).
 func captureRunSession(ctx context.Context, s *agentcore.Session, input string, emit func(db.Activity)) (string, harness.TerminalReason, error) {
 	ctx, auditTrace := intercept.WithTrace(ctx, input, approvalHistory(s.Messages()))
 	defer auditTrace.Finish()
@@ -46,7 +32,7 @@ func captureRunSession(ctx context.Context, s *agentcore.Session, input string, 
 			emit(r)
 		}
 	}
-	toolNames := map[string]string{} // tool_use id -> name, to label results
+	toolNames := map[string]string{}
 
 	var tbuf strings.Builder
 	var tkind string
@@ -80,12 +66,12 @@ func captureRunSession(ctx context.Context, s *agentcore.Session, input string, 
 	for ev, err := range s.Prompt(ctx, input) {
 		if err != nil {
 			flush()
-			if ctx.Err() != nil { // engine/user cancellation, not a provider failure
+			if ctx.Err() != nil {
 				sum, detail := terminalText(ctx, &harness.Terminal{Reason: reason, Err: ctx.Err()}, lastTool)
 				rec(activityWithUsage(db.Activity{Kind: "result", Summary: firstLine(sum, 400), Detail: detail}, lastUsage))
 				return finalText, reason, ctx.Err()
 			}
-			rec(activityWithUsage(db.Activity{Kind: "result", IsError: true, Summary: "执行出错: " + err.Error(), Detail: err.Error()}, lastUsage))
+			rec(activityWithUsage(db.Activity{Kind: "result", IsError: true, Summary: "Execution error: " + err.Error(), Detail: err.Error()}, lastUsage))
 			return finalText, reason, err
 		}
 		switch ev.Kind {
@@ -115,10 +101,6 @@ func captureRunSession(ctx context.Context, s *agentcore.Session, input string, 
 		case harness.KindThinking:
 			addDelta("thinking", ev.Text)
 		case harness.KindUsage:
-			// live cumulative token usage (per model turn). Emitted as a non-rendered
-			// "usage" activity carrying only the token fields; the UI uses the latest
-			// one for a running session's live token count. Don't flush() here — the
-			// buffered final-answer text must stay for the KindResult de-dup.
 			if ev.Usage != nil {
 				u := *ev.Usage
 				lastUsage = &u
@@ -133,18 +115,16 @@ func captureRunSession(ctx context.Context, s *agentcore.Session, input string, 
 				}
 				finalText = ev.Terminal.Text
 				reason = ev.Terminal.Reason
-				// the buffered tail text usually equals Terminal.Text (final answer);
-				// drop it to avoid a duplicate record, the result row carries it.
 				if tkind == "text" && strings.TrimSpace(tbuf.String()) == strings.TrimSpace(ev.Terminal.Text) {
 					tbuf.Reset()
 					tkind = ""
 				}
-				flush() // flush any trailing thinking / non-final text
+				flush()
 				sum, detail := ev.Terminal.Text, ev.Terminal.Text
 				if sum == "" || ev.Terminal.Reason == harness.ReasonAbortedTools || ev.Terminal.Reason == harness.ReasonAbortedStreaming {
 					sum, detail = terminalText(ctx, ev.Terminal, lastTool)
 				}
-				u := ev.Terminal.Usage // cumulative token usage for this session
+				u := ev.Terminal.Usage
 				rec(db.Activity{Kind: "result", IsError: ev.Terminal.Err != nil,
 					Summary: firstLine(sum, 400), Detail: detail,
 					InputTokens: &u.InputTokens, OutputTokens: &u.OutputTokens,
@@ -155,7 +135,7 @@ func captureRunSession(ctx context.Context, s *agentcore.Session, input string, 
 			}
 		}
 	}
-	flush() // safety: any unflushed text if the stream ended without KindResult
+	flush()
 	return finalText, reason, rerr
 }
 
@@ -171,7 +151,6 @@ func activityWithUsage(activity db.Activity, usage *llm.Usage) db.Activity {
 	return activity
 }
 
-// blocksText concatenates the text of a tool-result's content blocks.
 func blocksText(blocks []llm.ContentBlock) string {
 	var b strings.Builder
 	for _, bl := range blocks {
@@ -185,7 +164,6 @@ func blocksText(blocks []llm.ContentBlock) string {
 	return b.String()
 }
 
-// firstLine returns a single-line, rune-capped preview for the summary column.
 func firstLine(s string, max int) string {
 	s = strings.TrimSpace(s)
 	if before, _, found := strings.Cut(s, "\n"); found {
@@ -197,9 +175,6 @@ func firstLine(s string, max int) string {
 	return s
 }
 
-// Preserve the recorded session's visible messages, excluding thinking blocks.
-// This is audit context; the judge receives only bounded, paired execution
-// evidence selected from it, never assistant prose or thinking blocks.
 func approvalHistory(messages []llm.Message) []db.InterceptContextEntry {
 	var entries []db.InterceptContextEntry
 	for _, message := range messages {

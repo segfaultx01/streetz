@@ -40,7 +40,6 @@ func TestTrafficIDSearchAndToolReference(t *testing.T) {
 			t.Fatalf("traffic_get result=%s err=%v", result.Flatten(), err)
 		}
 	}
-	// An ID search still respects host and method filters.
 	_, total, err := tr.Page(PageQuery{Query: id, Host: "other.example", RespMin: -1, RespMax: -1}, 0, 10)
 	if err != nil || total != 0 {
 		t.Fatalf("cross-host ID search total=%d err=%v", total, err)

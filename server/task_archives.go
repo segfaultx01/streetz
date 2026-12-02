@@ -109,7 +109,6 @@ func (s *Server) runOneTaskArchiveJob() error {
 		}
 		return fmt.Errorf("archive job %d (%s): %w", job.ID, job.State, runErr)
 	}
-	// Drain another queued item without waiting for the periodic poll.
 	s.notifyTaskArchiveWorker()
 	return nil
 }
@@ -117,7 +116,7 @@ func (s *Server) runOneTaskArchiveJob() error {
 func (s *Server) archiveTask(job *pgdb.TaskArchive) (runErr error) {
 	taskID := strconv.FormatInt(job.TaskID, 10)
 	if !s.beginTaskDelete(taskID) {
-		return errors.New("任务正在进行其他归档或删除操作")
+		return errors.New("This task already has an archive or delete operation in progress")
 	}
 	committed := false
 	defer func() {
@@ -129,7 +128,7 @@ func (s *Server) archiveTask(job *pgdb.TaskArchive) (runErr error) {
 	drainCtx, cancel := context.WithTimeout(s.ctx, taskDeleteDrainTimeout)
 	defer cancel()
 	if err := s.waitTaskQuiescent(drainCtx, taskID); err != nil {
-		return errors.New("任务仍有运行中的 Agent，请先暂停后重试归档")
+		return errors.New("This task still has active Agents. Pause it before trying to archive again.")
 	}
 	if err := s.drainTaskSideQuestions(drainCtx, taskID); err != nil {
 		return err
@@ -170,7 +169,7 @@ func (s *Server) archiveTask(job *pgdb.TaskArchive) (runErr error) {
 		return err
 	}
 	if snapshot.ExplorationID != task.ExplorationID {
-		return errors.New("任务探索记录在归档快照期间发生变化")
+		return errors.New("Task exploration history changed while the archive snapshot was being created")
 	}
 	if s.m.traffic != nil && len(snapshot.Hosts) > 0 {
 		_ = s.m.pg.UpdateTaskArchiveProgress(job.ID, "snapshot_traffic", 38)
@@ -220,13 +219,13 @@ func (s *Server) archiveTask(job *pgdb.TaskArchive) (runErr error) {
 	removePackage = false
 	if trafficStage != nil {
 		if err := trafficStage.Commit(); err != nil {
-			warning := "归档已完成，但独占流量热存储清理失败（归档包仍可恢复）：" + err.Error()
+			warning := "Archive completed, but cleanup of exclusive Traffic hot storage failed (Archive package can still be restored):" + err.Error()
 			log.Printf("[task-archive] task %s: %s", taskID, warning)
 			_ = s.m.pg.AppendTaskArchiveWarning(job.ID, warning)
 		}
 	}
 	if err := fileStage.commit(); err != nil {
-		warning := "归档已完成，但暂存目录清理失败：" + err.Error()
+		warning := "Archive completed, but staging directory cleanup failed:" + err.Error()
 		log.Printf("[task-archive] task %s: %s", taskID, warning)
 		_ = s.m.pg.AppendTaskArchiveWarning(job.ID, warning)
 	}
@@ -242,8 +241,6 @@ func (s *Server) restoreTaskArchive(job *pgdb.TaskArchive) (runErr error) {
 	if err := validateArchivePath(s.m.dir, job.ArchivePath); err != nil {
 		return err
 	}
-	// A prior attempt may have committed PostgreSQL and files, then failed only
-	// while consuming the package. Finish that cleanup without replaying rows.
 	if restored, err := s.m.pg.IsTaskArchiveRestored(job.ID); err != nil {
 		return err
 	} else if restored {
@@ -346,7 +343,7 @@ func (s *Server) restoreTaskArchivePayload(job *pgdb.TaskArchive, snapshot *pgdb
 	}
 	if len(warnings) > 0 {
 		if _, err := s.m.pg.Exploration(snapshot.ExplorationID).AppendActivity(pgdb.Activity{
-			Worker: "system", Kind: "system", Summary: "任务还原完成，但部分关联已降级", Detail: strings.Join(warnings, "\n"),
+			Worker: "system", Kind: "system", Summary: "Task Restore completed, but some associations were degraded", Detail: strings.Join(warnings, "\n"),
 		}); err != nil {
 			log.Printf("[task-archive] persist restore warnings for task %d: %v", job.TaskID, err)
 		}
@@ -418,7 +415,7 @@ func (s *Server) deleteTaskArchive(job *pgdb.TaskArchive) error {
 
 func validateArchivePath(dataDir, candidate string) error {
 	if strings.TrimSpace(candidate) == "" {
-		return errors.New("归档包路径为空")
+		return errors.New("Archive package path is empty")
 	}
 	root, err := filepath.Abs(taskArchiveRoot(dataDir))
 	if err != nil {
@@ -430,7 +427,7 @@ func validateArchivePath(dataDir, candidate string) error {
 	}
 	relative, err := filepath.Rel(root, path)
 	if err != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
-		return errors.New("归档包路径不在受管目录内")
+		return errors.New("Archive package path is outside the managed directory")
 	}
 	return nil
 }
@@ -449,7 +446,7 @@ func (s *Server) listTaskArchives(w http.ResponseWriter, r *http.Request) {
 func (s *Server) getTaskArchive(w http.ResponseWriter, r *http.Request) {
 	id, ok := pathInt(r, "id")
 	if !ok {
-		writeErr(w, 400, "归档 id 无效")
+		writeErr(w, 400, "Invalid archive ID")
 		return
 	}
 	item, err := s.m.pg.GetTaskArchive(id)
@@ -458,7 +455,7 @@ func (s *Server) getTaskArchive(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if item == nil {
-		writeErr(w, 404, "归档不存在")
+		writeErr(w, 404, "Archive not found")
 		return
 	}
 	writeJSON(w, 200, item)
@@ -467,7 +464,7 @@ func (s *Server) getTaskArchive(w http.ResponseWriter, r *http.Request) {
 func (s *Server) queueTaskArchive(w http.ResponseWriter, r *http.Request) {
 	id, ok := canonicalTaskID(r.PathValue("id"))
 	if !ok {
-		writeErr(w, 400, "任务 id 无效")
+		writeErr(w, 400, "Invalid task ID")
 		return
 	}
 	numeric, _ := strconv.ParseInt(id, 10, 64)
@@ -483,7 +480,7 @@ func (s *Server) queueTaskArchive(w http.ResponseWriter, r *http.Request) {
 func (s *Server) queueTaskArchiveRestore(w http.ResponseWriter, r *http.Request) {
 	id, ok := pathInt(r, "id")
 	if !ok {
-		writeErr(w, 400, "归档 id 无效")
+		writeErr(w, 400, "Invalid archive ID")
 		return
 	}
 	item, err := s.m.pg.QueueTaskArchiveRestore(id)
@@ -498,7 +495,7 @@ func (s *Server) queueTaskArchiveRestore(w http.ResponseWriter, r *http.Request)
 func (s *Server) queueTaskArchiveDelete(w http.ResponseWriter, r *http.Request) {
 	id, ok := pathInt(r, "id")
 	if !ok {
-		writeErr(w, 400, "归档 id 无效")
+		writeErr(w, 400, "Invalid archive ID")
 		return
 	}
 	item, err := s.m.pg.QueueTaskArchiveDelete(id)
@@ -518,18 +515,18 @@ func (s *Server) queueTaskArchivesBatch(w http.ResponseWriter, r *http.Request) 
 	}
 	parsed := normalizeBatchTaskIDs(request.TaskIDs)
 	if len(parsed) == 0 {
-		writeErr(w, 400, "task_ids 不能为空")
+		writeErr(w, 400, "Task IDs are required")
 		return
 	}
 	if len(parsed) > 100 {
-		writeErr(w, 400, "一次最多处理 100 个任务")
+		writeErr(w, 400, "Process up to 100 tasks at a time")
 		return
 	}
 	ids := make([]string, 0, len(parsed))
 	items := make([]archiveBatchItem, 0, len(parsed))
 	for _, item := range parsed {
 		if !item.valid {
-			items = append(items, archiveBatchItem{ID: item.id, Error: "任务 id 无效"})
+			items = append(items, archiveBatchItem{ID: item.id, Error: "Invalid task ID"})
 			continue
 		}
 		ids = append(ids, item.id)
@@ -592,16 +589,16 @@ func (s *Server) deleteTaskArchivesBatch(w http.ResponseWriter, r *http.Request)
 
 func normalizeArchiveIDs(ids []int64) ([]int64, error) {
 	if len(ids) == 0 {
-		return nil, errors.New("archive_ids 不能为空")
+		return nil, errors.New("Archive IDs are required")
 	}
 	if len(ids) > 100 {
-		return nil, errors.New("一次最多处理 100 个归档")
+		return nil, errors.New("Process up to 100 archives at a time")
 	}
 	seen := map[int64]bool{}
 	out := make([]int64, 0, len(ids))
 	for _, id := range ids {
 		if id <= 0 {
-			return nil, fmt.Errorf("归档 id %d 无效", id)
+			return nil, fmt.Errorf("Invalid Archive id %d", id)
 		}
 		if !seen[id] {
 			seen[id] = true
@@ -655,9 +652,6 @@ func (s *Server) orderColdTaskArchiveBatch(ids []int64, restore bool) []int64 {
 	return ordered
 }
 
-// topoTaskIDs orders source->dependent for restore and dependent->source for
-// archive/delete. Cycles are impossible at creation, but stable fallback keeps a
-// damaged database operable.
 func topoTaskIDs(ids []string, sources map[string][]string, restore bool) []string {
 	set := map[string]bool{}
 	for _, id := range ids {

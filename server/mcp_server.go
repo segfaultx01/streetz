@@ -19,14 +19,6 @@ import (
 	actool "github.com/Autumn-27/norma/tool"
 )
 
-// 本文件实现 ARTEX 的 MCP 服务端：一个无状态的 Streamable HTTP 端点 /mcp，把
-// mcp_server_tools.go 里的白名单工具暴露给外部智能体。只支持 initialize / ping /
-// tools/list / tools/call，响应一律 application/json，不开 SSE、不维护会话。
-//
-// 鉴权只认访问令牌(Authorization: Bearer artex_mcp_...)。/mcp 不经过 HTTP Basic
-// Auth 门，也不接受管理员 JWT：一个请求只有一个 Authorization 头，外部客户端无法
-// 同时携带 Basic 凭证和 Bearer 令牌。
-
 const (
 	mcpEndpointPath = "/mcp"
 	mcpMaxBodyBytes = 1 << 20
@@ -35,11 +27,8 @@ const (
 	mcpAuditResMax  = 500
 )
 
-// Protocol revisions this server can speak, newest first. All of them are
-// served identically because only the tools capability is implemented.
 var mcpProtocolVersions = []string{"2025-06-18", "2025-03-26", "2024-11-05"}
 
-// JSON-RPC error codes.
 const (
 	rpcParseError     = -32700
 	rpcInvalidRequest = -32600
@@ -47,7 +36,6 @@ const (
 	rpcInvalidParams  = -32602
 )
 
-// mcpStore is the persistence the endpoint itself needs. *db.DB satisfies it.
 type mcpStore interface {
 	GetBool(key string, def bool) bool
 	GetSetting(key string) (string, bool, error)
@@ -96,8 +84,6 @@ func writeMCPError(w http.ResponseWriter, status int, id json.RawMessage, code i
 	writeJSON(w, status, mcpRPCResponse{JSONRPC: "2.0", ID: id, Error: &mcpRPCError{Code: code, Message: msg}})
 }
 
-// mcpOriginAllowed rejects cross-origin browser requests (DNS rebinding and
-// drive-by pages). Non-browser MCP clients send no Origin header.
 func mcpOriginAllowed(r *http.Request) bool {
 	origin := r.Header.Get("Origin")
 	if origin == "" {
@@ -110,8 +96,6 @@ func mcpOriginAllowed(r *http.Request) bool {
 	return strings.EqualFold(u.Host, r.Host)
 }
 
-// mcpBearerToken reads the access token. Only the Authorization header is
-// accepted: cookies and query strings would let a browser or a logged URL carry it.
 func mcpBearerToken(r *http.Request) string {
 	h := r.Header.Get("Authorization")
 	if len(h) > 7 && strings.EqualFold(h[:7], "Bearer ") {
@@ -132,21 +116,18 @@ func (s *Server) serveMCP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	store := s.mcpStore()
 	if store == nil || !store.GetBool(db.SettingMCPServerEnabled, false) {
-		// Indistinguishable from an unknown path while the feature is off.
 		writeErr(w, http.StatusNotFound, "not found")
 		return
 	}
-	// Source allowlist first: a source that is not allowed learns nothing about
-	// tokens. A configuration that cannot be read refuses the request.
 	_, access, err := loadMCPAccess(store)
 	if err != nil {
-		log.Printf("[mcp-server] 来源白名单读取失败: %v", err)
+		log.Printf("[mcp-server] Failed to load origin allowlist: %v", err)
 		writeErr(w, http.StatusServiceUnavailable, "access configuration unavailable")
 		return
 	}
 	client, clientKnown := access.clientAddr(r)
 	if !access.permits(client, clientKnown) {
-		log.Printf("[mcp-server] 拒绝白名单外的来源 %s", client)
+		log.Printf("[mcp-server] Rejected origin %s outside allowlist", client)
 		writeErr(w, http.StatusForbidden, fmt.Sprintf("source address %s is not allowed", client))
 		return
 	}
@@ -161,7 +142,6 @@ func (s *Server) serveMCP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method != http.MethodPost {
-		// No server-initiated stream and no session to delete.
 		w.Header().Set("Allow", http.MethodPost)
 		writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
@@ -185,7 +165,6 @@ func (s *Server) serveMCP(w http.ResponseWriter, r *http.Request) {
 		writeMCPError(w, http.StatusBadRequest, req.ID, rpcInvalidRequest, "jsonrpc must be \"2.0\"")
 		return
 	}
-	// Notifications and client responses carry no id (or no method) and get no body.
 	if len(req.ID) == 0 || bytes.Equal(req.ID, []byte("null")) || req.Method == "" {
 		w.WriteHeader(http.StatusAccepted)
 		return
@@ -238,7 +217,6 @@ func (s *Server) serveMCP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// authenticateMCP resolves the bearer token. A non-empty message means reject.
 func (s *Server) authenticateMCP(store mcpStore, r *http.Request) (*db.APIToken, string) {
 	plaintext := mcpBearerToken(r)
 	if plaintext == "" {
@@ -249,7 +227,7 @@ func (s *Server) authenticateMCP(store mcpStore, r *http.Request) (*db.APIToken,
 	}
 	token, err := store.APITokenByHash(db.HashAPIToken(plaintext))
 	if err != nil {
-		log.Printf("[mcp-server] 令牌查询失败: %v", err)
+		log.Printf("[mcp-server] Token lookup failed: %v", err)
 		return nil, "access token could not be verified"
 	}
 	if token == nil {
@@ -259,7 +237,7 @@ func (s *Server) authenticateMCP(store mcpStore, r *http.Request) (*db.APIToken,
 		return nil, "access token revoked or expired"
 	}
 	if err := store.TouchAPIToken(token.ID); err != nil {
-		log.Printf("[mcp-server] 更新令牌使用时间失败: %v", err)
+		log.Printf("[mcp-server] Failed to update token last-used time: %v", err)
 	}
 	return token, ""
 }
@@ -292,9 +270,9 @@ func (s *Server) serveMCPToolCall(ctx context.Context, w http.ResponseWriter, st
 	var result actool.Result
 	switch {
 	case !token.HasScope(tool.Scope):
-		result = actool.Errorf(fmt.Sprintf("访问令牌没有 %s 权限，无法调用 %s", tool.Scope, tool.Name))
+		result = actool.Errorf(fmt.Sprintf("Access token lacks %s permission and cannot call %s", tool.Scope, tool.Name))
 	case args[0] != '{':
-		result = actool.Errorf("arguments 必须是 JSON 对象")
+		result = actool.Errorf("arguments must be a JSON object")
 	default:
 		result = s.runMCPTool(ctx, tool, token, args)
 	}
@@ -305,7 +283,7 @@ func (s *Server) serveMCPToolCall(ctx context.Context, w http.ResponseWriter, st
 		Result: truncateRunes(text, mcpAuditResMax), RemoteAddr: remote,
 		DurationMS: time.Since(start).Milliseconds(),
 	}); err != nil {
-		log.Printf("[mcp-server] 审计写入失败(token=%d tool=%s): %v", token.ID, tool.Name, err)
+		log.Printf("[mcp-server] Audit log write failed (token=%d tool=%s): %v", token.ID, tool.Name, err)
 	}
 	writeMCPResult(w, req.ID, map[string]any{
 		"content": []map[string]any{{"type": "text", "text": text}},
@@ -313,15 +291,13 @@ func (s *Server) serveMCPToolCall(ctx context.Context, w http.ResponseWriter, st
 	})
 }
 
-// runMCPTool executes one tool with a deadline. A tool failure is reported to
-// the caller as an isError result, never as a transport error.
 func (s *Server) runMCPTool(ctx context.Context, tool *mcpTool, token *db.APIToken, args json.RawMessage) (result actool.Result) {
 	ctx, cancel := context.WithTimeout(ctx, mcpCallTimeout)
 	defer cancel()
 	defer func() {
 		if rec := recover(); rec != nil {
-			log.Printf("[mcp-server] 工具 %s panic: %v", tool.Name, rec)
-			result = actool.Errorf("工具执行出错")
+			log.Printf("[mcp-server] Tool %s panic: %v", tool.Name, rec)
+			result = actool.Errorf("Tool execution error")
 		}
 	}()
 	result, err := tool.Run(ctx, token, args)
@@ -347,8 +323,6 @@ func truncateRunes(s string, max int) string {
 	return string(r[:max]) + "…"
 }
 
-// --- admin API (JWT + optional Basic Auth, like every other /api route) ---
-
 func (s *Server) getMCPServerSettings(w http.ResponseWriter, r *http.Request) {
 	pg := s.pg(w)
 	if pg == nil {
@@ -356,7 +330,7 @@ func (s *Server) getMCPServerSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	cfg, access, err := loadMCPAccess(pg)
 	if err != nil {
-		writeErr(w, 503, "来源白名单读取失败: "+err.Error())
+		writeErr(w, 503, "Failed to load origin allowlist: "+err.Error())
 		return
 	}
 	out := map[string]any{
@@ -366,9 +340,6 @@ func (s *Server) getMCPServerSettings(w http.ResponseWriter, r *http.Request) {
 		"allowed_ips":        cfg.AllowedIPs,
 		"trusted_proxies":    cfg.TrustedProxies,
 	}
-	// How this server sees the administrator's own request, resolved exactly as
-	// /mcp would resolve it — the value to put on the allowlist, and a quick
-	// check that the trusted-proxy setting is right.
 	if client, ok := access.clientAddr(r); ok {
 		out["client_ip"] = client.String()
 	}
@@ -387,13 +358,12 @@ func (s *Server) putMCPServerSettings(w http.ResponseWriter, r *http.Request) {
 		TrustedProxies *[]string `json:"trusted_proxies"`
 	}
 	if err := decode(r, &req); err != nil || (req.Enabled == nil && req.AllowedIPs == nil && req.TrustedProxies == nil) {
-		writeErr(w, 400, "请求格式错误")
+		writeErr(w, 400, "Invalid request format")
 		return
 	}
 	if req.AllowedIPs != nil || req.TrustedProxies != nil {
 		cfg, _, err := loadMCPAccess(pg)
 		if err != nil {
-			// A corrupt stored value must stay replaceable from the UI.
 			cfg = mcpAccessConfig{}
 		}
 		if req.AllowedIPs != nil {
@@ -409,17 +379,17 @@ func (s *Server) putMCPServerSettings(w http.ResponseWriter, r *http.Request) {
 		}
 		data, _ := json.Marshal(cfg)
 		if err := pg.SetSetting(db.SettingMCPServerAccess, string(data)); err != nil {
-			writeErr(w, 500, "保存失败: "+err.Error())
+			writeErr(w, 500, "Save failed: "+err.Error())
 			return
 		}
-		log.Printf("[mcp-server] 来源白名单已更新: 允许 %d 条, 可信代理 %d 条", len(cfg.AllowedIPs), len(cfg.TrustedProxies))
+		log.Printf("[mcp-server] Origin allowlist updated: %d allowed, %d trusted proxies", len(cfg.AllowedIPs), len(cfg.TrustedProxies))
 	}
 	if req.Enabled != nil {
 		if err := pg.SetBool(db.SettingMCPServerEnabled, *req.Enabled); err != nil {
-			writeErr(w, 500, "保存失败: "+err.Error())
+			writeErr(w, 500, "Save failed: "+err.Error())
 			return
 		}
-		log.Printf("[mcp-server] MCP 服务端已%s", map[bool]string{true: "开启", false: "关闭"}[*req.Enabled])
+		log.Printf("[mcp-server] MCP server %s", map[bool]string{true: "Enabled", false: "Close"}[*req.Enabled])
 	}
 	s.getMCPServerSettings(w, r)
 }
@@ -449,14 +419,14 @@ func (s *Server) createMCPServerToken(w http.ResponseWriter, r *http.Request) {
 		CompanyIDs      []int64  `json:"company_ids"`
 		MaxActiveTasks  int      `json:"max_active_tasks"`
 		MaxTasksPerHour int      `json:"max_tasks_per_hour"`
-		ExpiresInDays   int      `json:"expires_in_days"` // 0 = 永不过期
+		ExpiresInDays   int      `json:"expires_in_days"`
 	}
 	if err := decode(r, &req); err != nil {
-		writeErr(w, 400, "请求格式错误")
+		writeErr(w, 400, "Invalid request format")
 		return
 	}
 	if req.ExpiresInDays < 0 || req.ExpiresInDays > 3650 {
-		writeErr(w, 400, "有效期必须在 0 到 3650 天之间")
+		writeErr(w, 400, "Expiration must be between 0 and 3650 days")
 		return
 	}
 	in := db.APITokenInput{
@@ -474,27 +444,26 @@ func (s *Server) createMCPServerToken(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, id := range in.CompanyIDs {
 		if company, err := pg.Companies().GetCompany(id); err != nil || company == nil {
-			writeErr(w, 400, fmt.Sprintf("企业 #%d 不存在", id))
+			writeErr(w, 400, fmt.Sprintf("Company #%d does not exist", id))
 			return
 		}
 	}
 	token, plaintext, err := pg.CreateAPIToken(in)
 	if err != nil {
-		writeErr(w, 500, "创建失败: "+err.Error())
+		writeErr(w, 500, "Failed to create: "+err.Error())
 		return
 	}
-	log.Printf("[mcp-server] 新建访问令牌 #%d «%s» 权限=%v 企业=%v", token.ID, token.Name, token.Scopes, token.CompanyIDs)
+	log.Printf("[mcp-server] Created access token #%d \"%s\" permissions=%v companies=%v", token.ID, token.Name, token.Scopes, token.CompanyIDs)
 	w.Header().Set("Cache-Control", "no-store")
-	// The plaintext is returned exactly once; only its hash is stored.
 	writeJSON(w, 201, map[string]any{"token": plaintext, "item": token})
 }
 
 func (s *Server) revokeMCPServerToken(w http.ResponseWriter, r *http.Request) {
-	s.mutateMCPServerToken(w, r, "吊销", func(pg *db.DB, id int64) error { return pg.RevokeAPIToken(id) })
+	s.mutateMCPServerToken(w, r, "Revoke", func(pg *db.DB, id int64) error { return pg.RevokeAPIToken(id) })
 }
 
 func (s *Server) deleteMCPServerToken(w http.ResponseWriter, r *http.Request) {
-	s.mutateMCPServerToken(w, r, "删除", func(pg *db.DB, id int64) error { return pg.DeleteAPIToken(id) })
+	s.mutateMCPServerToken(w, r, "Delete", func(pg *db.DB, id int64) error { return pg.DeleteAPIToken(id) })
 }
 
 func (s *Server) mutateMCPServerToken(w http.ResponseWriter, r *http.Request, verb string, apply func(*db.DB, int64) error) {
@@ -504,18 +473,18 @@ func (s *Server) mutateMCPServerToken(w http.ResponseWriter, r *http.Request, ve
 	}
 	id, ok := pathInt(r, "id")
 	if !ok || id <= 0 {
-		writeErr(w, 400, "令牌 id 无效")
+		writeErr(w, 400, "Invalid token id")
 		return
 	}
 	if err := apply(pg, id); err != nil {
 		if errors.Is(err, db.ErrAPITokenNotFound) {
-			writeErr(w, 404, "访问令牌不存在")
+			writeErr(w, 404, "Access token does not exist")
 			return
 		}
 		writeErr(w, 500, err.Error())
 		return
 	}
-	log.Printf("[mcp-server] 访问令牌 #%d 已%s", id, verb)
+	log.Printf("[mcp-server] Access token #%d %s", id, verb)
 	writeJSON(w, 200, map[string]any{"ok": true})
 }
 

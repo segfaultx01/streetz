@@ -17,8 +17,6 @@ import (
 	"time"
 )
 
-// scratchDSN points the configured server at a fresh database that is dropped
-// when the test ends, so restores never truncate the shared development DB.
 func scratchDSN(t *testing.T, base, name string) string {
 	t.Helper()
 	u, err := url.Parse(base)
@@ -83,7 +81,6 @@ func TestBackupExportRestoreRoundTrip(t *testing.T) {
 
 	exporter := &Server{m: source, skillDir: sourceSkills}
 
-	// Exporting while an active (non-terminal, non-paused) task exists must be refused.
 	for _, method := range []string{"HEAD", "GET"} {
 		blocked := httptest.NewRecorder()
 		exporter.backupExport(blocked, httptest.NewRequest(method, "/api/system/backup/export", nil))
@@ -95,7 +92,6 @@ func TestBackupExportRestoreRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Force small chunk size so multi-part COPY streaming is exercised end-to-end.
 	prevChunk := backupCopyChunkBytes
 	backupCopyChunkBytes = 128
 	t.Cleanup(func() { backupCopyChunkBytes = prevChunk })
@@ -134,7 +130,6 @@ func TestBackupExportRestoreRoundTrip(t *testing.T) {
 		t.Fatalf("missing restore_id in 202 response: %s (err=%v)", upload.Body.String(), err)
 	}
 
-	// A failed subsequent upload must leave the already-staged pending backup intact.
 	badUpload := httptest.NewRecorder()
 	restorer.backupRestore(badUpload, httptest.NewRequest("POST", "/api/system/backup/restore", strings.NewReader("corrupt")))
 	if badUpload.Code != 400 {
@@ -146,7 +141,6 @@ func TestBackupExportRestoreRoundTrip(t *testing.T) {
 		t.Fatalf("corrupt upload clobbered pending restore_id: got=%q err=%v want=%q", string(rawID), err, uploadResp.RestoreID)
 	}
 
-	// Uploading a second valid backup atomically replaces pending without leaving -old dirs.
 	upload2 := httptest.NewRecorder()
 	restorer.backupRestore(upload2, httptest.NewRequest("POST", "/api/system/backup/restore", bytes.NewReader(exported.Body.Bytes())))
 	target.Close()
@@ -227,7 +221,6 @@ func TestBackupExportRestoreRoundTrip(t *testing.T) {
 		}
 	}
 
-	// A load that fails midway must leave the database exactly as it was.
 	broken := []pgdb.RestoreTable{{
 		BackupTable: pgdb.BackupTable{Name: "settings", Columns: []string{"key", "value"}, Rows: 2},
 		Open:        func() (io.ReadCloser, error) { return io.NopCloser(strings.NewReader("only\tone\n")), nil },
@@ -396,7 +389,6 @@ func TestApplyPendingRestoreFailsFastOnFileInstallError(t *testing.T) {
 	}
 	writeTestFile(t, filepath.Join(pending, backupManifestName), string(raw))
 
-	// A regular file where skillDir should be forces installBackupFiles to fail after DB commit.
 	blockingSkillPath := filepath.Join(t.TempDir(), "not-a-dir")
 	writeTestFile(t, blockingSkillPath, "blocker")
 
@@ -411,7 +403,6 @@ func TestApplyPendingRestoreFailsFastOnFileInstallError(t *testing.T) {
 		t.Fatalf("pending dir must stay for retry on next boot: %v", statErr)
 	}
 
-	// Once the blocker is fixed, the next boot resumes and finishes cleanly.
 	realSkillDir := t.TempDir()
 	res, err = ApplyPendingRestore(dataDir, realSkillDir)
 	if err != nil || res == nil || !res.Applied || res.ID != "rid-file-fail" {

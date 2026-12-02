@@ -7,11 +7,6 @@ import (
 	"testing"
 )
 
-// TestPoolProfilesOrder pins the failover chain query: keyless profiles can't
-// serve a request and excluded ones aren't fallback targets, so neither belongs
-// in the chain; the rest come back by priority, highest first.
-// Deliberately does NOT touch is_default — flipping the active profile would be a
-// side effect on the shared dev database.
 func TestPoolProfilesOrder(t *testing.T) {
 	d, err := Open(testDSN(t))
 	if err != nil {
@@ -32,8 +27,8 @@ func TestPoolProfilesOrder(t *testing.T) {
 	}
 	lo := mk("t-pool-lo", 1, false, "k1")
 	hi := mk("t-pool-hi", 9, false, "k2")
-	mk("t-pool-excluded", 99, true, "k3") // excluded despite the top priority
-	mk("t-pool-nokey", 50, false, "")     // no key → cannot serve anything
+	mk("t-pool-excluded", 99, true, "k3")
+	mk("t-pool-nokey", 50, false, "")
 
 	chain, err := d.PoolProfiles()
 	if err != nil {
@@ -71,7 +66,6 @@ func TestConfigStores(t *testing.T) {
 	}
 	defer d.Close()
 
-	// LLM profile: save, active, key never serialized
 	pid, err := d.SaveProfile(&LLMProfile{Name: "t-default", Format: "openai", Model: "gpt-x", APIKey: "secret123"})
 	if err != nil {
 		t.Fatal(err)
@@ -87,7 +81,6 @@ func TestConfigStores(t *testing.T) {
 	if err != nil || act == nil || act.APIKey != "secret123" {
 		t.Fatalf("active profile/key: %+v err=%v", act, err)
 	}
-	// list must hide the key, expose hint
 	list, _ := d.ListProfiles()
 	for _, p := range list {
 		if p.ID == pid {
@@ -101,21 +94,20 @@ func TestConfigStores(t *testing.T) {
 		}
 	}
 
-	// agents seeded; prompt versioning
 	ag, err := d.GetAgentByKey("planner")
 	if err != nil || ag == nil {
 		t.Fatalf("planner agent: %v", err)
 	}
-	v1, err := d.SavePrompt(ag.ID, "你是规划者 {{.Goal}}", "init", "test")
+	v1, err := d.SavePrompt(ag.ID, "You are the Planner {{.Goal}}", "init", "test")
 	if err != nil {
 		t.Fatal(err)
 	}
-	v2, _ := d.SavePrompt(ag.ID, "你是规划者 v2 {{.Goal}} {{.Scope}}", "edit", "test")
+	v2, _ := d.SavePrompt(ag.ID, "You are the Planner v2 {{.Goal}} {{.Scope}}", "edit", "test")
 	if v2 != v1+1 {
 		t.Fatalf("version should increment: %d -> %d", v1, v2)
 	}
 	cur, _ := d.CurrentPrompt(ag.ID)
-	if cur != "你是规划者 v2 {{.Goal}} {{.Scope}}" {
+	if cur != "You are the Planner v2 {{.Goal}} {{.Scope}}" {
 		t.Fatalf("current prompt wrong: %q", cur)
 	}
 	vers, _ := d.ListPromptVersions(ag.ID)
@@ -123,24 +115,17 @@ func TestConfigStores(t *testing.T) {
 		t.Fatalf("want >=2 versions, got %d", len(vers))
 	}
 	pv, _ := d.PromptVars(ag.ID)
-	// planner must have at least the seeded catalog vars (Goal, AssetSummary)
 	if len(pv) < 2 {
 		t.Fatalf("planner catalog want >=2 vars, got %d", len(pv))
 	}
 	d.Exec(`DELETE FROM agent_prompts WHERE agent_id=$1`, ag.ID)
 	d.Exec(`UPDATE agents SET current_prompt_id=NULL WHERE id=$1`, ag.ID)
 
-	// mcp + skill + visibility (bidirectional via one join)
-	// Clean up any leftover MCP from prior runs to keep this test idempotent.
 	d.Exec(`DELETE FROM mcp_servers WHERE name = 't-gh'`)
 	mid, err := d.SaveMCP(&MCPServer{Name: "t-gh", Transport: "stdio", Command: "npx", Args: json.RawMessage(`["server-github"]`), Env: json.RawMessage(`{"GITHUB_TOKEN":"x"}`), Enabled: true})
 	if err != nil {
 		t.Fatal(err)
 	}
-	// agent-side write. MCP is id-keyed (generic visibility join); skills are now
-	// filesystem-based, so their visibility is keyed by skill (directory) name in a
-	// dedicated table. Clear any pre-existing MCP visibility rows so the assertions
-	// below isolate on exactly what this test sets.
 	d.Exec(`DELETE FROM agent_visibility WHERE agent_id = $1 AND resource_kind = 'mcp'`, ag.ID)
 	if err := d.ToggleVisibility(ag.ID, "mcp", mid, true); err != nil {
 		t.Fatal(err)
@@ -151,24 +136,19 @@ func TestConfigStores(t *testing.T) {
 	if err := d.ToggleSkillVisibility(ag.ID, "t-skill", true); err != nil {
 		t.Fatal(err)
 	}
-	// agent-side read
 	vm, _ := d.AgentVisible(ag.ID, "mcp")
 	if len(vm) != 1 || vm[0] != mid {
 		t.Fatalf("agent visible mcp: %+v", vm)
 	}
-	// resource-side read (same join row) → bidirectional
 	ra, _ := d.ResourceAgents("mcp", mid)
 	if len(ra) != 1 || ra[0] != ag.ID {
 		t.Fatalf("resource agents: %+v", ra)
 	}
-	// toggle off
 	d.ToggleVisibility(ag.ID, "mcp", mid, false)
 	vm2, _ := d.AgentVisible(ag.ID, "mcp")
 	if len(vm2) != 0 {
 		t.Fatalf("after toggle off: %+v", vm2)
 	}
-	// skill visibility is name-keyed: verify the read, then deleting the skill's
-	// visibility rows (called when a skill is removed) clears it.
 	names, _ := d.AgentSkillNames(ag.ID)
 	if len(names) != 1 || names[0] != "t-skill" {
 		t.Fatalf("agent visible skills: %+v", names)

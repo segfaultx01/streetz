@@ -39,17 +39,15 @@ func TestTaskLifecycleAndDeleteCascade(t *testing.T) {
 	}
 	defer d.Close()
 
-	tk, err := d.CreateTask("迁移测试", "目标X", nil, 0, 0)
+	tk, err := d.CreateTask("Migration test", "Goal X", nil, 0, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	// populate the exploration subgraph
 	es := d.Exploration(tk.ExplorationID)
 	if _, err := es.AddIntent(map[string]any{"summary": "x"}, 5, nil, "planner"); err != nil {
 		t.Fatal(err)
 	}
 
-	// pause + status
 	if err := d.SetPaused(tk.ID, true); err != nil {
 		t.Fatal(err)
 	}
@@ -61,7 +59,6 @@ func TestTaskLifecycleAndDeleteCascade(t *testing.T) {
 		t.Fatalf("new task should not be queued: %+v", got)
 	}
 
-	// queued (concurrency-hold) flag round-trips independently of paused
 	if err := d.SetQueued(tk.ID, true); err != nil {
 		t.Fatal(err)
 	}
@@ -75,7 +72,6 @@ func TestTaskLifecycleAndDeleteCascade(t *testing.T) {
 		t.Fatalf("queued not cleared: %+v", g)
 	}
 
-	// list contains it
 	list, _ := d.ListTasks()
 	found := false
 	for _, x := range list {
@@ -87,7 +83,6 @@ func TestTaskLifecycleAndDeleteCascade(t *testing.T) {
 		t.Fatalf("task not in list")
 	}
 
-	// delete cascades exploration subgraph
 	if err := d.DeleteTask(tk.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -113,11 +108,11 @@ func TestTaskDeleteCascadeAssets(t *testing.T) {
 	}
 	defer d.Close()
 
-	first, err := d.CreateTask("级联删除测试", "目标A", nil, 0, 0)
+	first, err := d.CreateTask("Cascade delete test", "Goal A", nil, 0, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := d.CreateTask("共享资产保留测试", "目标B", nil, 0, 0)
+	second, err := d.CreateTask("Shared asset retention test", "Goal B", nil, 0, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -328,7 +323,7 @@ func TestTaskRelationsAndLLMFailoverChain(t *testing.T) {
 	if _, err := d.MarkTaskLLMProfileQuotaExhausted(child.ID, profileIDs[1], "quota_exceeded"); err != nil {
 		t.Fatal(err)
 	}
-	last, err := d.MarkTaskLLMProfileQuotaExhausted(child.ID, profileIDs[2], "余额不足")
+	last, err := d.MarkTaskLLMProfileQuotaExhausted(child.ID, profileIDs[2], "Insufficient balance")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -350,8 +345,6 @@ func TestTaskRelationsAndLLMFailoverChain(t *testing.T) {
 		t.Fatalf("chain exhaustion was not persisted: %+v", got)
 	}
 
-	// Two requests can observe the same last active profile. Only the transaction
-	// that clears the cursor may report an advance; the late one is idempotent.
 	if err := d.ReplaceTaskLLMProfiles(child.ID, []int64{profileIDs[2]}, profileIDs[2]); err != nil {
 		t.Fatal(err)
 	}
@@ -389,8 +382,6 @@ func TestTaskRelationsAndLLMFailoverChain(t *testing.T) {
 		t.Fatalf("last profile advanced %d times, want exactly once", advanced)
 	}
 
-	// Starting manually from the middle consumes only candidates after that cursor.
-	// Earlier ready profiles must not be revived by hydration or unrelated deletes.
 	if err := d.ReplaceTaskLLMProfiles(child.ID, []int64{profileIDs[2], profileIDs[0], profileIDs[1]}, profileIDs[0]); err != nil {
 		t.Fatal(err)
 	}
@@ -424,8 +415,6 @@ func TestTaskRelationsAndLLMFailoverChain(t *testing.T) {
 		t.Fatalf("deleting an unrelated profile revived an exhausted chain: %+v", got)
 	}
 
-	// A call that finishes after its profile was removed from the chain is stale:
-	// preserve the new cursor and surface the original provider error upstream.
 	if err := d.ReplaceTaskLLMProfiles(child.ID, []int64{profileIDs[2], profileIDs[1]}, profileIDs[2]); err != nil {
 		t.Fatal(err)
 	}
@@ -504,8 +493,6 @@ func TestTaskContextRejectsDuplicatesAndAllowsTerminalLLMEdits(t *testing.T) {
 		t.Fatal("duplicate source task ids should be rejected")
 	}
 
-	// 终态任务仍然可以改 LLM 配置链:任务结束后主 Agent 对话继续走这条链,
-	// 链上模型不可用时必须还能换。
 	profileID, err := d.SaveProfile(&LLMProfile{
 		Name: fmt.Sprintf("terminal-chain-%d", time.Now().UnixNano()), Format: "openai",
 		Model: "terminal-model", APIKey: "test-key",
@@ -631,7 +618,7 @@ RETURNING id`, domainB, companyB).Scan(&companyAssetB); err != nil {
 			t.Errorf("company asset %d missing from task", assetID)
 			continue
 		}
-		if asset.TaskSource != taskCompanyAssetSource || asset.TaskSourceSummary != "任务创建时关联企业："+companyName {
+		if asset.TaskSource != taskCompanyAssetSource || asset.TaskSourceSummary != "Company linked on task creation:"+companyName {
 			t.Errorf("asset %d provenance=%q/%q", assetID, asset.TaskSource, asset.TaskSourceSummary)
 		}
 	}
@@ -689,9 +676,6 @@ RETURNING id`, domainB, companyB).Scan(&companyAssetB); err != nil {
 	}
 }
 
-// TestListTasksOrderByIDDesc pins list ordering to id-descending. created_at is
-// deliberately not the sort key: tasks created in the same instant share a
-// timestamp and would reorder between polls; id is unique and monotonic.
 func TestListTasksOrderByIDDesc(t *testing.T) {
 	d, err := Open(testDSN(t))
 	if err != nil {
@@ -714,7 +698,6 @@ func TestListTasksOrderByIDDesc(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Reduce to just the ids created here; other rows may exist in the shared DB.
 	mine := map[int64]bool{ids[0]: true, ids[1]: true, ids[2]: true}
 	var seen []int64
 	for _, task := range list {
@@ -725,7 +708,6 @@ func TestListTasksOrderByIDDesc(t *testing.T) {
 	if len(seen) != 3 {
 		t.Fatalf("found %d of the created tasks in the list, want 3", len(seen))
 	}
-	// Newest (largest id) first.
 	if seen[0] != ids[2] || seen[1] != ids[1] || seen[2] != ids[0] {
 		t.Fatalf("order=%v, want descending %v", seen, []int64{ids[2], ids[1], ids[0]})
 	}

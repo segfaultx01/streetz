@@ -68,7 +68,6 @@ func TestJudgeConfigIncompleteScriptDefaultAndOverride(t *testing.T) {
 }
 
 func TestJudgeConfigRejectsInvalidRetryBeforeSaving(t *testing.T) {
-	// No manager is needed: invalid input must be rejected before database writes.
 	s := &Server{}
 	for _, fields := range []string{
 		`"retry_count":-1`, `"retry_count":21`, `"retry_count":1.5`,
@@ -88,7 +87,6 @@ func TestJudgeConfigRejectsInvalidRetryBeforeSaving(t *testing.T) {
 var judgeConfigSQLiteNow sync.Once
 
 func TestJudgeConfigRetryRoundTrip(t *testing.T) {
-	// Exercise production settings SQL without requiring an external PG service.
 	judgeConfigSQLiteNow.Do(func() {
 		sqlite.MustRegisterDeterministicScalarFunction("now", 0, func(*sqlite.FunctionContext, []driver.Value) (driver.Value, error) {
 			return "2026-01-01 00:00:00", nil
@@ -116,7 +114,6 @@ func TestJudgeConfigRetryRoundTrip(t *testing.T) {
 		if w.Code != 200 {
 			t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
 		}
-		// Construct a fresh interceptor to prove persistence, rather than cache reuse.
 		s.m.interceptor = intercept.New(pg)
 		w = httptest.NewRecorder()
 		s.interceptGetJudgeConfig(w, httptest.NewRequest("GET", "/api/intercept/judge", nil))

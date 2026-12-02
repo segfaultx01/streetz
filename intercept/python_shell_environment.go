@@ -18,9 +18,6 @@ func pythonEnvironmentName(name string) bool {
 	return false
 }
 
-// Inspect only preceding shell effects, called function bodies, and already
-// captured source inputs. Merely defining a helper does not mutate Python's
-// environment. No function or source is executed to establish this fact.
 func pythonModuleShellEnvironmentUnknown(tree *syntax.File, call *syntax.CallExpr, name string, sources map[*syntax.CallExpr]reviewSourceInput, constants map[string]shellConstant, remaining *int) bool {
 	if *remaining <= 0 {
 		return true
@@ -124,9 +121,6 @@ func pythonModuleShellEnvironmentUnknown(tree *syntax.File, call *syntax.CallExp
 					}
 					break
 				}
-				// The outer reference walker doesn't execute function bodies or
-				// sourced programs to discover additional files. Do not label a
-				// module capture complete while hiding another executed script.
 				if inside && (strings.Contains(command, "/") || knownScriptExtension(command)) && !nativeInterpreterFile(command) {
 					unknown = true
 					break
@@ -157,8 +151,6 @@ func pythonModuleShellEnvironmentUnknown(tree *syntax.File, call *syntax.CallExp
 						unknown = true
 					}
 				case "source", ".":
-					// Only sources whose path/content was captured at this exact call site
-					// are accepted. Nested or dynamic sources retain the unknown status.
 					input, known := sources[n]
 					if !known || input.ref.problem != "" {
 						unknown = true
@@ -230,8 +222,6 @@ func pythonModuleShellEnvironmentUnknown(tree *syntax.File, call *syntax.CallExp
 		})
 	}
 	inspect(tree, true, false, 0)
-	// A function can shadow the interpreter without touching any environment
-	// variable. Absolute/relative executable paths bypass shell functions.
 	if !strings.Contains(name, string(filepath.Separator)) && len(functions[name]) > 0 {
 		unknown = true
 	}

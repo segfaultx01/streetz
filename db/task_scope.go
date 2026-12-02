@@ -8,17 +8,11 @@ import (
 	"strings"
 )
 
-// TaskScope is one row of a task's test scope — the coverage denominator and the
-// per-task authorization edge. Rows come either from insertAssets (source='auto',
-// conservative, one per explicitly-inserted asset) or from the add_task_scope tool
-// (source='agent', for company / domain / network / ICP / keyword scope).
 type TaskScope struct {
-	ID        int64  `json:"id"`
-	TaskID    int64  `json:"task_id"`
-	Kind      string `json:"kind"` // company|root_domain|subdomain|ip|cidr|icp|keyword
-	CompanyID *int64 `json:"company_id,omitempty"`
-	// CompanyName is resolved for kind=company so callers can label a scope row
-	// without a second lookup. Empty when the row is not a company reference.
+	ID          int64  `json:"id"`
+	TaskID      int64  `json:"task_id"`
+	Kind        string `json:"kind"`
+	CompanyID   *int64 `json:"company_id,omitempty"`
 	CompanyName string `json:"company_name,omitempty"`
 	Domain      string `json:"domain,omitempty"`
 	Net         string `json:"net,omitempty"`
@@ -27,11 +21,6 @@ type TaskScope struct {
 	Reason      string `json:"reason,omitempty"`
 }
 
-// stripHostPort drops a trailing :port from a host:port / ip:port / [ipv6]:port
-// value, returning the bare host. Bare hosts, bare IPs (v4 or v6, whose colons make
-// them ambiguous), and anything not in host:port form are returned unchanged. Scope
-// is host/net based, so the port from a target like "10.0.188.136:3000" or
-// "api.example.com:8080" is simply discarded rather than baked into the key.
 func stripHostPort(v string) string {
 	v = strings.TrimSpace(v)
 	if host, _, err := net.SplitHostPort(v); err == nil {
@@ -40,7 +29,6 @@ func stripHostPort(v string) string {
 	return v
 }
 
-// ipToHostCIDR turns a bare IP into its single-host CIDR (/32 or /128). "" if invalid.
 func ipToHostCIDR(ip string) string {
 	ip = strings.TrimSpace(ip)
 	p := net.ParseIP(ip)
@@ -53,8 +41,6 @@ func ipToHostCIDR(ip string) string {
 	return ip + "/128"
 }
 
-// upsertTaskScope inserts one scope row idempotently (uq_task_scope). A duplicate is
-// silently ignored. taskID<=0 or empty kind → no-op.
 func (s *AssetStore) upsertTaskScopeResult(ts TaskScope) (bool, error) {
 	if ts.TaskID <= 0 || ts.Kind == "" {
 		return false, nil
@@ -101,10 +87,6 @@ func (s *AssetStore) upsertTaskScope(ts TaskScope) error {
 	return err
 }
 
-// AddAutoScope records the conservative task scope implied by ONE explicitly-inserted
-// asset item (source='auto'). MUST be called only from insertAssets' top-level loop —
-// never from a db-layer side effect (linkHostAssets), so派生资产不会盲目扩大范围。
-// Rule: scope granularity follows the asset's own type. taskID<=0 → no-op.
 func (s *AssetStore) AddAutoScope(taskID int64, assetType, domain, rawURL, ip string) error {
 	if taskID <= 0 {
 		return nil
@@ -127,7 +109,6 @@ func (s *AssetStore) AddAutoScope(taskID int64, assetType, domain, rawURL, ip st
 		if host != "" && net.ParseIP(host) == nil {
 			return s.upsertTaskScope(TaskScope{TaskID: taskID, Kind: "subdomain", Domain: host})
 		}
-		// IP-literal host or no host → fall back to ip scope if we have one.
 		if c := ipToHostCIDR(ip); c != "" {
 			return s.upsertTaskScope(TaskScope{TaskID: taskID, Kind: "ip", Net: c})
 		}
@@ -139,26 +120,22 @@ func (s *AssetStore) AddAutoScope(taskID int64, assetType, domain, rawURL, ip st
 	return nil
 }
 
-// AddAgentScope parses a (kind,value) pair and records it as task scope.
-// source is "agent" when called from an LLM tool, "manual" from the UI.
-// company: value = company name or id (must already exist). root_domain/subdomain:
-// value = a domain. ip/cidr: value = an IP or CIDR (bare IP → /32,/128).
 func (s *AssetStore) AddAgentScope(taskID int64, kind, value, reason, source string) (TaskScope, error) {
 	if source == "" {
 		source = "agent"
 	}
 	ts := TaskScope{TaskID: taskID, Kind: kind, Source: source, Reason: reason}
 	if taskID <= 0 {
-		return ts, fmt.Errorf("需要 task_id")
+		return ts, fmt.Errorf("task_id is required")
 	}
 	value = strings.TrimSpace(value)
 	if value == "" {
-		return ts, fmt.Errorf("value 不能为空")
+		return ts, fmt.Errorf("value cannot be empty")
 	}
 	switch kind {
 	case "company":
 		if s.company == nil {
-			return ts, fmt.Errorf("company store 未启用")
+			return ts, fmt.Errorf("company store is not enabled")
 		}
 		var comp *Company
 		var err error
@@ -171,7 +148,7 @@ func (s *AssetStore) AddAgentScope(taskID int64, kind, value, reason, source str
 			return ts, err
 		}
 		if comp == nil {
-			return ts, fmt.Errorf("company 不存在: %s（先用 list_companies 确认，或建好企业）", value)
+			return ts, fmt.Errorf("company does not exist: %s (confirm with list_companies first, or create the company)", value)
 		}
 		ts.CompanyID = &comp.ID
 	case "root_domain":
@@ -181,13 +158,13 @@ func (s *AssetStore) AddAgentScope(taskID int64, kind, value, reason, source str
 			root = d
 		}
 		if root == "" {
-			return ts, fmt.Errorf("无效根域: %s", value)
+			return ts, fmt.Errorf("invalid root domain: %s", value)
 		}
 		ts.Domain = root
 	case "subdomain":
 		d := DomainKey(stripHostPort(value))
 		if d == "" {
-			return ts, fmt.Errorf("无效子域: %s", value)
+			return ts, fmt.Errorf("invalid subdomain: %s", value)
 		}
 		ts.Domain = d
 	case "ip", "cidr":
@@ -199,10 +176,10 @@ func (s *AssetStore) AddAgentScope(taskID int64, kind, value, reason, source str
 			ts.Kind = "cidr"
 		}
 		if v == "" {
-			return ts, fmt.Errorf("无效 ip/cidr: %s", value)
+			return ts, fmt.Errorf("invalid ip/cidr: %s", value)
 		}
 		if _, _, err := net.ParseCIDR(v); err != nil {
-			return ts, fmt.Errorf("无效 ip/cidr: %s", value)
+			return ts, fmt.Errorf("invalid ip/cidr: %s", value)
 		}
 		ts.Net = v
 	case "icp", "keyword":
@@ -212,7 +189,7 @@ func (s *AssetStore) AddAgentScope(taskID int64, kind, value, reason, source str
 		}
 		ts.Value = parsed.Value
 	default:
-		return ts, fmt.Errorf("不支持的 kind: %s（company/root_domain/subdomain/ip/cidr/icp/keyword）", kind)
+		return ts, fmt.Errorf("unsupported kind: %s (company/root_domain/subdomain/ip/cidr/icp/keyword)", kind)
 	}
 	if err := s.upsertTaskScope(ts); err != nil {
 		return ts, err
@@ -220,8 +197,6 @@ func (s *AssetStore) AddAgentScope(taskID int64, kind, value, reason, source str
 	return ts, nil
 }
 
-// DeleteTaskScope removes a single scope row by id, scoped to the given task.
-// Returns whether a row was actually deleted.
 func (s *AssetStore) DeleteTaskScope(taskID, scopeID int64) (bool, error) {
 	res, err := s.db.Exec(`DELETE FROM task_scope WHERE id=$1 AND task_id=$2`, scopeID, taskID)
 	if err != nil {
@@ -231,7 +206,6 @@ func (s *AssetStore) DeleteTaskScope(taskID, scopeID int64) (bool, error) {
 	return n > 0, nil
 }
 
-// ListTaskScope returns all scope rows for a task.
 func (s *AssetStore) ListTaskScope(taskID int64) ([]TaskScope, error) {
 	rows, err := s.db.Query(`
 SELECT ts.id, ts.kind, COALESCE(ts.company_id,0), COALESCE(c.name,''), COALESCE(ts.domain,''),
@@ -259,35 +233,27 @@ WHERE ts.task_id=$1 ORDER BY ts.id`, taskID)
 	return out, rows.Err()
 }
 
-// CoverageAsset is one in-scope asset (used for the untested backlog sample).
 type CoverageAsset struct {
 	ID    int64  `json:"id"`
 	Type  string `json:"type"`
 	Label string `json:"label"`
 }
 
-// CoverageByType is per-asset-type coverage: total in scope vs tested.
 type CoverageByType struct {
 	Type   string `json:"type"`
 	Total  int    `json:"total"`
 	Tested int    `json:"tested"`
 }
 
-// Coverage is a task's rough asset test coverage — a reference figure for the agent,
-// NOT a precise metric. Denominator = assets matching any active task_scope row;
-// Tested = those anchored to at least one fact node in the exploration.
 type Coverage struct {
-	Enabled     bool             `json:"enabled"`     // 资产覆盖度功能是否开启；false 时其余字段为零值
-	ScopeRows   int              `json:"scope_rows"`  // 0 → 范围未锚定
-	Denominator int              `json:"denominator"` // 范围内资产数
-	Tested      int              `json:"tested"`      // 已测(约)
-	Pct         *float64         `json:"pct"`         // 覆盖度；分母 0 时 null
-	ByType      []CoverageByType `json:"by_type"`     // 按资产类型的 总数/已测
+	Enabled     bool             `json:"enabled"`
+	ScopeRows   int              `json:"scope_rows"`
+	Denominator int              `json:"denominator"`
+	Tested      int              `json:"tested"`
+	Pct         *float64         `json:"pct"`
+	ByType      []CoverageByType `json:"by_type"`
 }
 
-// CoverageEnabled reports whether a task has the asset-coverage feature turned on
-// (tasks.coverage_enabled). Missing row / error → true (fail open to the default),
-// so unknown/legacy tasks keep the historical behavior. taskID<=0 → true.
 func (s *AssetStore) CoverageEnabled(taskID int64) bool {
 	if taskID <= 0 {
 		return true
@@ -299,7 +265,6 @@ func (s *AssetStore) CoverageEnabled(taskID int64) bool {
 	return enabled
 }
 
-// task_scope→assets match predicate, reused by the count / by-type / untested queries. $1=taskID.
 const covTargetCTE = directTaskContextCTE + taskAssetVisibilityCTE + `,
 target AS (
   SELECT DISTINCT a.id, a.type,
@@ -324,8 +289,6 @@ tested AS (
   WHERE en.exploration_id = $2 AND en.kind = 'fact'
 )`
 
-// TaskCoverage computes rough per-type coverage for a task. taskID indexes
-// task_scope + assets; expID indexes the fact anchors. Reference figure only.
 func (s *AssetStore) TaskCoverage(taskID, expID int64) (*Coverage, error) {
 	cov := &Coverage{ByType: []CoverageByType{}}
 	_ = s.db.QueryRow(`SELECT count(*) FROM task_scope WHERE task_id=$1`, taskID).Scan(&cov.ScopeRows)
@@ -356,22 +319,13 @@ FROM target t GROUP BY t.type ORDER BY t.type`, taskID, expID)
 	return cov, nil
 }
 
-// ---------------------------------------------------------------------------
-// Coverage graph — a force-directed view of a task's in-scope assets.
-// ---------------------------------------------------------------------------
-
-// CoverageGraphNode is one node of the asset coverage graph. Node identity is a
-// string key: an asset row is "a:<id>", a company is "c:<id>", and a root domain
-// with no asset row of its own is the synthetic "r:<domain>". Out-of-scope
-// connector nodes (roots pulled in only to link subdomains, and the companies
-// above them) carry InScope=false and are rendered gray.
 type CoverageGraphNode struct {
 	Key         string `json:"key"`
-	Kind        string `json:"kind"` // company|root_domain|subdomain|ip|service|app|endpoint
+	Kind        string `json:"kind"`
 	Label       string `json:"label"`
 	Tested      bool   `json:"tested"`
 	InScope     bool   `json:"in_scope"`
-	AssetID     int64  `json:"asset_id,omitempty"` // 0 for company / synthetic root
+	AssetID     int64  `json:"asset_id,omitempty"`
 	CompanyID   int64  `json:"company_id,omitempty"`
 	Domain      string `json:"domain,omitempty"`
 	RootDomain  string `json:"root_domain,omitempty"`
@@ -382,18 +336,15 @@ type CoverageGraphNode struct {
 	AppName     string `json:"app_name,omitempty"`
 	PageTitle   string `json:"page_title,omitempty"`
 	StatusCode  int    `json:"status_code,omitempty"`
-	Zone        string `json:"zone,omitempty"` // internet|boundary|internal
+	Zone        string `json:"zone,omitempty"`
 	ZoneReason  string `json:"zone_reason,omitempty"`
 }
 
-// CoverageGraphEdge is a child→parent containment link (endpoint→service→
-// subdomain/ip→root_domain→company, app→company).
 type CoverageGraphEdge struct {
 	Src string `json:"src"`
 	Dst string `json:"dst"`
 }
 
-// CoverageGraphData is the whole graph for one task.
 type CoverageGraphData struct {
 	Nodes []CoverageGraphNode `json:"nodes"`
 	Edges []CoverageGraphEdge `json:"edges"`
@@ -402,8 +353,6 @@ type CoverageGraphData struct {
 func assetKey(id int64) string   { return "a:" + strconv.FormatInt(id, 10) }
 func companyKey(id int64) string { return "c:" + strconv.FormatInt(id, 10) }
 
-// hostPortOf returns the (host, port) a service / endpoint node hangs off — the
-// domain if set, otherwise the URL host, otherwise the IP.
 func hostPortOf(n *CoverageGraphNode) (string, int) {
 	host, port := n.Domain, n.Port
 	if host == "" && n.URL != "" {
@@ -419,11 +368,6 @@ func hostPortOf(n *CoverageGraphNode) (string, int) {
 	return host, port
 }
 
-// coverageZone assigns a conservative, evidence-based network layer. Public
-// domains and public IPs are internet-facing; services/apps/endpoints with a
-// public host are boundary exposure; private-address assets are internal.
-// Asset kind alone is not sufficient: a public endpoint must not be placed in
-// the internal zone merely because its kind is "endpoint".
 func coverageZone(n *CoverageGraphNode) {
 	if n == nil {
 		return
@@ -438,30 +382,26 @@ func coverageZone(n *CoverageGraphNode) {
 	}
 	if ip := net.ParseIP(host); ip != nil {
 		if ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast() {
-			n.Zone, n.ZoneReason = "internal", "私有、回环或链路本地地址"
+			n.Zone, n.ZoneReason = "internal", "Private, loopback, or link-local address"
 			return
 		}
 	}
 	switch n.Kind {
 	case "company", "root_domain", "subdomain":
-		n.Zone, n.ZoneReason = "internet", "公网域名或外部入口"
+		n.Zone, n.ZoneReason = "internet", "Public domain or external entry point"
 	case "service", "app", "endpoint":
 		if host != "" {
-			n.Zone, n.ZoneReason = "boundary", "存在可访问的域名、IP或URL暴露面"
+			n.Zone, n.ZoneReason = "boundary", "Accessible domain, IP, or URL exposure surface exists"
 		} else {
-			n.Zone, n.ZoneReason = "internal", "未发现公网主机证据，按业务资产处理"
+			n.Zone, n.ZoneReason = "internal", "No public host evidence found; treated as a business asset"
 		}
 	case "ip":
-		n.Zone, n.ZoneReason = "internet", "未识别为私有地址的IP入口"
+		n.Zone, n.ZoneReason = "internet", "IP entry point not identified as a private address"
 	default:
-		n.Zone, n.ZoneReason = "internal", "按业务资产默认归类"
+		n.Zone, n.ZoneReason = "internal", "Classified as a business asset by default"
 	}
 }
 
-// BuildCoverageGraph assembles the full coverage graph for a task and its direct
-// read-only sources: every in-scope asset plus connector root domains/companies,
-// with current-or-source fact anchors reflected in Tested. The legacy expID
-// argument is retained for API compatibility; the task registry is authoritative.
 func (s *AssetStore) BuildCoverageGraph(taskID, _ int64) (*CoverageGraphData, error) {
 	g := &CoverageGraphData{Nodes: []CoverageGraphNode{}, Edges: []CoverageGraphEdge{}}
 	if taskID <= 0 {
@@ -481,12 +421,12 @@ ORDER BY a.id`, taskID)
 	defer rows.Close()
 
 	byKey := map[string]*CoverageGraphNode{}
-	rootByDomain := map[string]string{} // root domain → node key
-	subByDomain := map[string]string{}  // subdomain    → node key
-	ipByAddr := map[string]string{}     // ip literal   → node key
+	rootByDomain := map[string]string{}
+	subByDomain := map[string]string{}
+	ipByAddr := map[string]string{}
 	svcByHostPort := map[string]string{}
 	svcByHost := map[string]string{}
-	companyIDs := map[int64]bool{} // referenced company ids (need a node)
+	companyIDs := map[int64]bool{}
 
 	add := func(n CoverageGraphNode) *CoverageGraphNode {
 		if n.Zone == "" {
@@ -542,9 +482,6 @@ ORDER BY a.id`, taskID)
 		return nil, err
 	}
 
-	// Connector root domains: any subdomain whose root domain is not itself an
-	// in-scope node. Pull the real asset row if one exists (so the drawer shows
-	// real detail), else synthesize a bare "r:<domain>" placeholder. Both gray.
 	missingRoots := map[string]bool{}
 	for _, n := range g.Nodes {
 		if n.Kind == "subdomain" && n.RootDomain != "" {
@@ -571,7 +508,6 @@ WHERE type='root_domain' AND domain=$2 AND id IN (SELECT id FROM target) LIMIT 1
 		rootByDomain[root] = node.Key
 	}
 
-	// Company nodes for every referenced company id — always gray context.
 	for id := range companyIDs {
 		key := companyKey(id)
 		if _, ok := byKey[key]; ok {
@@ -585,7 +521,6 @@ WHERE type='root_domain' AND domain=$2 AND id IN (SELECT id FROM target) LIMIT 1
 			Label: name, AssetID: 0})
 	}
 
-	// Derived containment edges (only when the parent node exists).
 	link := func(childKey, parentKey string) {
 		if parentKey == "" || parentKey == childKey {
 			return
@@ -633,7 +568,6 @@ WHERE type='root_domain' AND domain=$2 AND id IN (SELECT id FROM target) LIMIT 1
 	return g, nil
 }
 
-// coverageNodeLabel picks the human label for a coverage-graph node.
 func coverageNodeLabel(n *CoverageGraphNode) string {
 	switch n.Kind {
 	case "endpoint", "service":
@@ -653,8 +587,6 @@ func coverageNodeLabel(n *CoverageGraphNode) string {
 	return n.Key
 }
 
-// ListUntestedAssets returns a task's in-scope, not-yet-tested assets, optionally
-// filtered by asset type, paginated. Returns the page + the total count. limit<=0 → 10.
 func (s *AssetStore) ListUntestedAssets(taskID, expID int64, typ string, limit, offset int) ([]CoverageAsset, int, error) {
 	if limit <= 0 {
 		limit = 10

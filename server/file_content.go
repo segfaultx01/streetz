@@ -12,8 +12,6 @@ func setFileDisposition(w http.ResponseWriter, kind, name string) {
 	w.Header().Set("Content-Disposition", kind+"; filename=\""+sanitizeFilename(name)+"\"; filename*=UTF-8''"+url.PathEscape(name))
 }
 
-// Limit the read itself, not just the preceding stat: running agents may append
-// to a file between stat and read.
 func writeTextFile(w http.ResponseWriter, path string, r io.Reader, size int64) {
 	result := map[string]any{"path": path, "size": size, "binary": false}
 	if size > maxWorkspaceRead {

@@ -9,7 +9,6 @@ import (
 	"time"
 )
 
-// testSetup opens a DB and returns both stores. Skips if no PG.
 func testSetup(t *testing.T) (*DB, *AssetStore, *CompanyStore) {
 	t.Helper()
 	d, err := Open(testDSN(t))
@@ -19,14 +18,9 @@ func testSetup(t *testing.T) (*DB, *AssetStore, *CompanyStore) {
 	return d, d.Assets(), d.Companies()
 }
 
-// deleteAsset removes one v2 asset by id.
 func deleteAsset(d *DB, id int64) {
 	d.Exec(`DELETE FROM assets WHERE id = $1`, id)
 }
-
-// =====================================================================
-// RootDomain
-// =====================================================================
 
 func TestUpsertRootDomain(t *testing.T) {
 	d, av2, _ := testSetup(t)
@@ -41,7 +35,6 @@ func TestUpsertRootDomain(t *testing.T) {
 		t.Fatal("expected non-zero id")
 	}
 
-	// upsert again — same id (dedup), ICP preserved
 	id2, err := av2.UpsertRootDomain(UpsertRootDomainReq{Domain: "roottest.io", TaskID: 2})
 	if err != nil {
 		t.Fatal(err)
@@ -50,11 +43,9 @@ func TestUpsertRootDomain(t *testing.T) {
 		t.Errorf("dedup failed: %d != %d", id2, id1)
 	}
 
-	// task_ids should now contain both 1 and 2
 	var taskIDs []byte
 	d.QueryRow(`SELECT task_ids FROM assets WHERE id = $1`, id1).Scan(&taskIDs)
 
-	// ICP should still be set (COALESCE keeps existing)
 	var icp *string
 	d.QueryRow(`SELECT icp FROM assets WHERE id = $1`, id1).Scan(&icp)
 	if icp == nil || *icp != "A12345" {
@@ -72,10 +63,6 @@ func TestUpsertRootDomainEmpty(t *testing.T) {
 	}
 }
 
-// =====================================================================
-// IP
-// =====================================================================
-
 func TestUpsertIP(t *testing.T) {
 	d, av2, _ := testSetup(t)
 	defer d.Close()
@@ -90,14 +77,12 @@ func TestUpsertIP(t *testing.T) {
 	}
 	defer deleteAsset(d, id1)
 
-	// c_segment should be 192.168.10.0/24
 	var cseg *string
 	d.QueryRow(`SELECT c_segment::text FROM assets WHERE id = $1`, id1).Scan(&cseg)
 	if cseg == nil || *cseg != "192.168.10.0/24" {
 		t.Errorf("c_segment: want 192.168.10.0/24, got %v", cseg)
 	}
 
-	// append another port via UpsertIP (merge)
 	id2, err := av2.UpsertIP(UpsertIPReq{
 		IP:        "192.168.10.5",
 		OpenPorts: []PortService{{Port: 443, Service: "https"}},
@@ -110,7 +95,6 @@ func TestUpsertIP(t *testing.T) {
 		t.Errorf("dedup failed: %d != %d", id2, id1)
 	}
 
-	// verify all 3 ports present
 	var cnt int
 	d.QueryRow(`SELECT cardinality(open_ports) FROM assets WHERE id = $1`, id1).Scan(&cnt)
 	if cnt != 3 {
@@ -131,7 +115,6 @@ func TestUpsertIPBoundDomains(t *testing.T) {
 	}
 	defer deleteAsset(d, id)
 
-	// append a second domain
 	id2, err := av2.UpsertIP(UpsertIPReq{
 		IP:           "10.1.2.3",
 		BoundDomains: []string{"b.example.com"},
@@ -174,10 +157,6 @@ func TestAppendIPPort(t *testing.T) {
 	}
 }
 
-// =====================================================================
-// Subdomain
-// =====================================================================
-
 func TestUpsertSubdomain(t *testing.T) {
 	d, av2, _ := testSetup(t)
 	defer d.Close()
@@ -198,21 +177,18 @@ func TestUpsertSubdomain(t *testing.T) {
 		t.Fatal("expected non-zero id")
 	}
 
-	// verify root_domain auto-populated
 	var rootDomain string
 	d.QueryRow(`SELECT COALESCE(root_domain,'') FROM assets WHERE id = $1`, id).Scan(&rootDomain)
 	if rootDomain != "subdtest.com" {
 		t.Errorf("root_domain: want subdtest.com, got %q", rootDomain)
 	}
 
-	// side effect: root domain asset should exist
 	var rootCnt int
 	d.QueryRow(`SELECT COUNT(*) FROM assets WHERE type = 'root_domain' AND domain = 'subdtest.com'`).Scan(&rootCnt)
 	if rootCnt != 1 {
 		t.Error("side-effect root domain not created")
 	}
 
-	// side effect: IP asset with bound_domain
 	var ipCnt int
 	d.QueryRow(`SELECT COUNT(*) FROM assets WHERE type = 'ip' AND ip = '1.2.3.4'`).Scan(&ipCnt)
 	if ipCnt != 1 {
@@ -239,10 +215,6 @@ func TestUpsertSubdomainDedup(t *testing.T) {
 	}
 }
 
-// =====================================================================
-// App
-// =====================================================================
-
 func TestUpsertAppByBundle(t *testing.T) {
 	d, av2, _ := testSetup(t)
 	defer d.Close()
@@ -253,7 +225,6 @@ func TestUpsertAppByBundle(t *testing.T) {
 	}
 	defer deleteAsset(d, id1)
 
-	// dedup by bundle
 	id2, err := av2.UpsertApp(UpsertAppReq{Name: "MyApp Updated", BundleID: "com.example.myapp"})
 	if err != nil {
 		t.Fatal(err)
@@ -282,10 +253,6 @@ func TestUpsertAppByName(t *testing.T) {
 	}
 }
 
-// =====================================================================
-// HTTPService
-// =====================================================================
-
 func TestUpsertHTTPService(t *testing.T) {
 	d, av2, _ := testSetup(t)
 	defer d.Close()
@@ -309,14 +276,12 @@ func TestUpsertHTTPService(t *testing.T) {
 		t.Fatal("expected non-zero id")
 	}
 
-	// verify technology was stored
 	var techCnt int
 	d.QueryRow(`SELECT array_length(technologies, 1) FROM assets WHERE id = $1`, id1).Scan(&techCnt)
 	if techCnt != 2 {
 		t.Errorf("technologies: want 2, got %d", techCnt)
 	}
 
-	// upsert again with additional tech → should merge (append)
 	id2, err := av2.UpsertHTTPService(UpsertHTTPServiceReq{
 		URL:          "https://www.httptest.example.com/",
 		Technologies: []string{"react", "webpack"},
@@ -363,17 +328,12 @@ func TestUpsertHTTPServiceAuthAppend(t *testing.T) {
 		t.Errorf("dedup failed: %d vs %d", id2, id1)
 	}
 
-	// auth should have 2 items now
 	var authCnt int
 	d.QueryRow(`SELECT cardinality(auth) FROM assets WHERE id = $1`, id1).Scan(&authCnt)
 	if authCnt != 2 {
 		t.Errorf("auth append: want 2, got %d", authCnt)
 	}
 }
-
-// =====================================================================
-// OtherService
-// =====================================================================
 
 func TestUpsertOtherService(t *testing.T) {
 	d, av2, _ := testSetup(t)
@@ -394,7 +354,6 @@ func TestUpsertOtherService(t *testing.T) {
 		t.Fatal("expected non-zero id")
 	}
 
-	// dedup
 	id2, err := av2.UpsertOtherService(UpsertOtherServiceReq{
 		IP:          "172.16.0.1",
 		Port:        22,
@@ -407,7 +366,6 @@ func TestUpsertOtherService(t *testing.T) {
 		t.Errorf("other service dedup failed: %d vs %d", id2, id1)
 	}
 
-	// side-effect: IP asset should have port 22 in open_ports
 	var cnt int
 	d.QueryRow(`SELECT cardinality(open_ports) FROM assets WHERE type='ip' AND ip='172.16.0.1'`).Scan(&cnt)
 	if cnt == 0 {
@@ -449,10 +407,6 @@ func TestUpsertOtherServiceAuthAppend(t *testing.T) {
 	}
 }
 
-// =====================================================================
-// Endpoint
-// =====================================================================
-
 func TestUpsertEndpoint(t *testing.T) {
 	d, av2, _ := testSetup(t)
 	defer d.Close()
@@ -473,7 +427,6 @@ func TestUpsertEndpoint(t *testing.T) {
 		t.Fatal("expected non-zero id")
 	}
 
-	// dedup (same URL + method = same endpoint)
 	id2, err := av2.UpsertEndpoint(UpsertEndpointReq{
 		URL:    "https://api.eptest.com/users?id=1",
 		Method: "GET",
@@ -487,7 +440,6 @@ func TestUpsertEndpoint(t *testing.T) {
 		t.Errorf("endpoint dedup failed: %d vs %d", id2, id1)
 	}
 
-	// params should be merged (2 distinct params)
 	var paramCnt int
 	d.QueryRow(`SELECT cardinality(params) FROM assets WHERE id = $1`, id1).Scan(&paramCnt)
 	if paramCnt != 2 {
@@ -509,10 +461,6 @@ func TestUpsertEndpointRequiredFields(t *testing.T) {
 		t.Error("expected error for empty method")
 	}
 }
-
-// =====================================================================
-// Query helpers
-// =====================================================================
 
 func TestQueryByType(t *testing.T) {
 	d, av2, _ := testSetup(t)
@@ -539,20 +487,17 @@ func TestQueryByType(t *testing.T) {
 	}
 }
 
-// TestDeleteByTaskID: 独有资产被删,与其他任务共享的资产仅解除关联(保留),host 反查正确。
 func TestDeleteByTaskID(t *testing.T) {
 	d, av2, _ := testSetup(t)
 	defer d.Close()
 
 	const taskA = int64(90001)
 	const taskB = int64(90002)
-	// solo:仅属 taskA
 	solo, err := av2.UpsertRootDomain(UpsertRootDomainReq{Domain: "solo-del.test", TaskID: taskA})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer deleteAsset(d, solo)
-	// shared:先 taskA 再 taskB → task_ids={A,B}
 	shared, err := av2.UpsertRootDomain(UpsertRootDomainReq{Domain: "shared-del.test", TaskID: taskA})
 	if err != nil {
 		t.Fatal(err)
@@ -562,13 +507,12 @@ func TestDeleteByTaskID(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// host 反查(删资产前):应含两个域名
 	hosts, err := av2.HostsByTask(taskA)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !slices.Contains(hosts, "solo-del.test") || !slices.Contains(hosts, "shared-del.test") {
-		t.Fatalf("HostsByTask 缺 host: %v", hosts)
+		t.Fatalf("HostsByTask missing host: %v", hosts)
 	}
 
 	n, err := av2.DeleteByTaskID(taskA)
@@ -576,19 +520,17 @@ func TestDeleteByTaskID(t *testing.T) {
 		t.Fatal(err)
 	}
 	if n != 1 {
-		t.Fatalf("DeleteByTaskID: 应删 1 个独有资产,实删 %d", n)
+		t.Fatalf("DeleteByTaskID: want 1 exclusive asset deleted, got %d", n)
 	}
-	// solo 已删
 	if a, _ := av2.GetByIDs([]int64{solo}); len(a) != 0 {
-		t.Fatalf("solo 资产应被删除")
+		t.Fatalf("solo asset should be deleted")
 	}
-	// shared 保留,且 task_ids 只剩 taskB
 	sa, _ := av2.GetByIDs([]int64{shared})
 	if len(sa) != 1 {
-		t.Fatalf("shared 资产应保留")
+		t.Fatalf("shared asset should be kept")
 	}
 	if slices.Contains(sa[0].TaskIDs, taskA) || !slices.Contains(sa[0].TaskIDs, taskB) {
-		t.Fatalf("shared task_ids 应解除 A 保留 B,得 %v", sa[0].TaskIDs)
+		t.Fatalf("shared task_ids should remove A and keep B, got %v", sa[0].TaskIDs)
 	}
 }
 
@@ -630,7 +572,6 @@ func TestQueryByTask(t *testing.T) {
 		t.Errorf("CountsByTypeForTask: root_domain = %d, want >= 1", counts["root_domain"])
 	}
 
-	// offset past the end must return nothing, not fall back to page 1
 	rest, err := av2.QueryByTask(taskID, "", 10, n)
 	if err != nil {
 		t.Fatal(err)
@@ -640,7 +581,6 @@ func TestQueryByTask(t *testing.T) {
 	}
 }
 
-// 任务资产列表按页取,不再被固定条数截断:60 条资产用 25/页要能完整翻出来。
 func TestQueryByTaskPaging(t *testing.T) {
 	d, av2, _ := testSetup(t)
 	defer d.Close()
@@ -729,7 +669,6 @@ func TestQueryByCompany(t *testing.T) {
 		t.Errorf("CountByCompany: got %d, want >= 1", n)
 	}
 
-	// offset past the end must return nothing, not fall back to page 1
 	rest, err := av2.QueryByCompany(companyID, "root_domain", 10, n)
 	if err != nil {
 		t.Fatal(err)
@@ -739,7 +678,6 @@ func TestQueryByCompany(t *testing.T) {
 	}
 }
 
-// 企业资产列表同样按页取,不被固定条数截断。
 func TestQueryByCompanyPaging(t *testing.T) {
 	d, av2, cs := testSetup(t)
 	defer d.Close()
@@ -754,7 +692,6 @@ func TestQueryByCompanyPaging(t *testing.T) {
 		t.Fatalf("AddScope: added=%d, errors=%v", added, errs)
 	}
 
-	// UpsertSubdomain 会顺带建根域名资产,一并清掉
 	defer d.Exec(`DELETE FROM assets WHERE root_domain = 'qbc-paging.io'`)
 
 	const n = 60
@@ -812,10 +749,6 @@ func TestCountsByType(t *testing.T) {
 	}
 }
 
-// =====================================================================
-// Company attribution at insert time
-// =====================================================================
-
 func TestCompanyAttributionAtInsertTime(t *testing.T) {
 	d, av2, cs := testSetup(t)
 	defer d.Close()
@@ -828,7 +761,6 @@ func TestCompanyAttributionAtInsertTime(t *testing.T) {
 
 	cs.AddScope(companyID, []string{"insertattr.com"}, "test")
 
-	// Now insert a root domain — should be auto-attributed
 	assetID, err := av2.UpsertRootDomain(UpsertRootDomainReq{Domain: "insertattr.com"})
 	if err != nil {
 		t.Fatal(err)
@@ -841,10 +773,6 @@ func TestCompanyAttributionAtInsertTime(t *testing.T) {
 		t.Errorf("attribution at insert time: want company %d, got %v", companyID, cid)
 	}
 }
-
-// =====================================================================
-// calcCSegment
-// =====================================================================
 
 func TestCalcCSegment(t *testing.T) {
 	tests := []struct {
@@ -864,10 +792,6 @@ func TestCalcCSegment(t *testing.T) {
 	}
 }
 
-// =====================================================================
-// marshalStringArray
-// =====================================================================
-
 func TestMarshalStringArray(t *testing.T) {
 	got := marshalStringArray([]string{"a", "b", "c"})
 	if got != `{"a","b","c"}` {
@@ -878,10 +802,6 @@ func TestMarshalStringArray(t *testing.T) {
 		t.Errorf("empty: %q", got2)
 	}
 }
-
-// =====================================================================
-// normalizeURL
-// =====================================================================
 
 func TestNormalizeURL(t *testing.T) {
 	tests := []struct {
@@ -949,9 +869,6 @@ func TestAssetPaginationUsesStableIDTieBreaker(t *testing.T) {
 	}
 }
 
-// TestAssetIPRejectsHostname pins the write-side guard added after a hostname in
-// assets.ip broke company attribution: every asset type that persists an ip must
-// refuse a non-address, and the message must tell the caller how to fix it.
 func TestAssetIPRejectsHostname(t *testing.T) {
 	d, av2, _ := testSetup(t)
 	defer d.Close()
@@ -980,14 +897,11 @@ func TestAssetIPRejectsHostname(t *testing.T) {
 			deleteAsset(d, id)
 			t.Fatalf("%s: err=%v, want %v", tc.name, err, ErrAssetIPInvalid)
 		}
-		// The caller has to learn the remedy, not just that something was wrong.
 		if !strings.Contains(err.Error(), hostname) || !strings.Contains(err.Error(), "type=subdomain") {
 			t.Fatalf("%s: message is not actionable: %v", tc.name, err)
 		}
 	}
 
-	// An empty ip stays legal for the types where it is optional, and a real
-	// address is still accepted.
 	id, err := av2.UpsertHTTPService(UpsertHTTPServiceReq{URL: "https://ip-guard.example.com/"})
 	if err != nil {
 		t.Fatalf("empty ip rejected: %v", err)
@@ -1000,12 +914,9 @@ func TestAssetIPRejectsHostname(t *testing.T) {
 	deleteAsset(d, id)
 }
 
-// TestQueryDSLInScopeMembership verifies that scope matching alone cannot import
-// unrelated assets, and that the live opt-in switch applies to DSL and ID reads.
 func TestQueryDSLInScopeMembership(t *testing.T) {
 	d, assets, companies := testSetup(t)
 	t.Cleanup(func() { _ = d.Close() })
-	// Older asset fixtures tag synthetic task IDs 1/2; use a task with no existing membership.
 	task, err := d.CreateTask("isolated task", "goal", nil, 0, 0)
 	if err != nil {
 		t.Fatal(err)
@@ -1097,7 +1008,6 @@ func TestQueryDSLInScopeMembership(t *testing.T) {
 	if err != nil || count != 1 {
 		t.Fatalf("OR bypassed count filters: %d %v", count, err)
 	}
-	// A source's opt-in never grants this task global reads.
 	cov, err := assets.TaskCoverageWithSources(task.ID)
 	if err != nil || cov.Denominator != 2 {
 		t.Fatalf("coverage leak: %+v %v", cov, err)
@@ -1146,7 +1056,6 @@ func TestQueryDSLInScopeMembership(t *testing.T) {
 	defer d.DeleteTask(empty.ID)
 	got, err = assets.QueryDSLInScope(query, "", empty.ID, 50, 0)
 	assertIDs(got, err)
-	// Explicit company selection imports a snapshot even with global sharing off.
 	associated, err := d.CreateTaskWithOptions("company task", "goal", TaskCreateOptions{CompanyIDs: []int64{companyID}})
 	if err != nil {
 		t.Fatal(err)

@@ -16,12 +16,11 @@ import (
 	"golang.org/x/crypto/bcrypt"
 )
 
-// mcpMemoryStore backs the endpoint without PostgreSQL.
 type mcpMemoryStore struct {
 	mu      sync.Mutex
 	enabled bool
 	tokens  map[string]*db.APIToken
-	access  string // JSON stored under db.SettingMCPServerAccess
+	access  string
 	touched []int64
 	audit   []db.MCPAuditEntry
 }
@@ -157,7 +156,6 @@ func TestMCPServerAuthentication(t *testing.T) {
 	if len(store.touched) != 1 || store.touched[0] != 1 {
 		t.Fatalf("touched=%v, want only the valid token", store.touched)
 	}
-	// The token is accepted from the Authorization header only.
 	r := httptest.NewRequest(http.MethodPost, mcpEndpointPath+"?token="+mcpTestReadToken, strings.NewReader(ping))
 	r.AddCookie(&http.Cookie{Name: "artex_token", Value: mcpTestReadToken})
 	w := httptest.NewRecorder()
@@ -167,8 +165,6 @@ func TestMCPServerAuthentication(t *testing.T) {
 	}
 }
 
-// /mcp must stay reachable with an access token while the Basic Auth gate is
-// on, and Basic credentials must not open it.
 func TestMCPServerBypassesBasicAuthGate(t *testing.T) {
 	s, _ := mcpTestServer(t)
 	hash, err := bcrypt.GenerateFromPassword([]byte("gate-password"), bcrypt.MinCost)
@@ -233,7 +229,6 @@ func TestMCPServerTransportRules(t *testing.T) {
 	}
 }
 
-// mcpPostFrom sends a ping from a given TCP peer with optional X-Forwarded-For.
 func mcpPostFrom(s *Server, peer string, forwarded ...string) *httptest.ResponseRecorder {
 	r := httptest.NewRequest(http.MethodPost, mcpEndpointPath, strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"ping"}`))
 	r.RemoteAddr = peer
@@ -248,7 +243,6 @@ func mcpPostFrom(s *Server, peer string, forwarded ...string) *httptest.Response
 
 func TestMCPServerSourceAllowlist(t *testing.T) {
 	s, store := mcpTestServer(t)
-	// No allowlist: any source.
 	if w := mcpPostFrom(s, "203.0.113.9:4000"); w.Code != http.StatusOK {
 		t.Fatalf("no allowlist status=%d", w.Code)
 	}
@@ -258,7 +252,7 @@ func TestMCPServerSourceAllowlist(t *testing.T) {
 		"198.51.100.7:1":          http.StatusOK,
 		"10.1.200.3:1":            http.StatusOK,
 		"[2001:db8::5]:1":         http.StatusOK,
-		"[::ffff:198.51.100.7]:1": http.StatusOK, // IPv4-mapped peer matches the IPv4 entry
+		"[::ffff:198.51.100.7]:1": http.StatusOK,
 		"198.51.100.8:1":          http.StatusForbidden,
 		"10.2.0.1:1":              http.StatusForbidden,
 		"[2001:db9::1]:1":         http.StatusForbidden,
@@ -268,8 +262,6 @@ func TestMCPServerSourceAllowlist(t *testing.T) {
 			t.Errorf("peer %s status=%d want %d", peer, w.Code, want)
 		}
 	}
-	// The allowlist is checked before the token: a blocked source gets 403
-	// whether or not it holds a valid token, and the token is never touched.
 	before := len(store.touched)
 	r := httptest.NewRequest(http.MethodPost, mcpEndpointPath, strings.NewReader(`{}`))
 	r.RemoteAddr = "198.51.100.8:1"
@@ -283,8 +275,6 @@ func TestMCPServerSourceAllowlist(t *testing.T) {
 		t.Fatal("token was looked up for a blocked source")
 	}
 
-	// Without a trusted proxy, X-Forwarded-For is ignored: it cannot be used to
-	// claim an allowed address, and an allowed peer is not affected by it.
 	if w := mcpPostFrom(s, "203.0.113.9:1", "198.51.100.7"); w.Code != http.StatusForbidden {
 		t.Fatalf("spoofed X-Forwarded-For status=%d", w.Code)
 	}
@@ -292,7 +282,6 @@ func TestMCPServerSourceAllowlist(t *testing.T) {
 		t.Fatalf("allowed peer with foreign X-Forwarded-For status=%d", w.Code)
 	}
 
-	// Behind a trusted proxy the rightmost untrusted hop is the client.
 	store.access = `{"allowed_ips":["198.51.100.7"],"trusted_proxies":["127.0.0.1","10.9.0.0/24"]}`
 	for name, tc := range map[string]struct {
 		peer      string
@@ -314,7 +303,6 @@ func TestMCPServerSourceAllowlist(t *testing.T) {
 		}
 	}
 
-	// The audit records the resolved client, not the proxy.
 	call := httptest.NewRequest(http.MethodPost, mcpEndpointPath, strings.NewReader(`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"spawn_task","arguments":{"goal":"x"}}}`))
 	call.RemoteAddr = "127.0.0.1:1"
 	call.Header.Set("Authorization", "Bearer "+mcpTestReadToken)
@@ -324,7 +312,6 @@ func TestMCPServerSourceAllowlist(t *testing.T) {
 		t.Fatalf("audit=%+v", store.audit)
 	}
 
-	// A corrupt configuration refuses requests instead of opening the endpoint.
 	store.access = `{"allowed_ips":["nonsense"]}`
 	if w := mcpPostFrom(s, "198.51.100.7:1"); w.Code != http.StatusServiceUnavailable {
 		t.Fatalf("corrupt config status=%d", w.Code)
@@ -350,7 +337,7 @@ func TestNormalizeMCPAccessConfig(t *testing.T) {
 			t.Errorf("%q accepted", bad)
 		}
 	}
-	if _, _, err := normalizeMCPAccessConfig(mcpAccessConfig{TrustedProxies: []string{"bad"}}); err == nil || !strings.Contains(err.Error(), "可信代理") {
+	if _, _, err := normalizeMCPAccessConfig(mcpAccessConfig{TrustedProxies: []string{"bad"}}); err == nil || !strings.Contains(err.Error(), "Trusted proxies") {
 		t.Fatalf("proxy error=%v", err)
 	}
 	tooMany := make([]string, 0, maxMCPAccessEntries+1)
@@ -402,7 +389,6 @@ func TestMCPServerToolsFollowTokenScopes(t *testing.T) {
 	if len(full) != 11 || full["spawn_task"] || full["pause_task"] {
 		t.Fatalf("full token tools=%v", full)
 	}
-	// Nothing that edits tools, skills, MCP servers, files or settings is exposed.
 	for name := range full {
 		for _, banned := range []string{"custom", "skill", "mcp", "workspace", "_file", "setting", "report", "create_", "update_", "delete_"} {
 			if strings.Contains(name, banned) {
@@ -411,7 +397,6 @@ func TestMCPServerToolsFollowTokenScopes(t *testing.T) {
 		}
 	}
 
-	// A write tool called with a read-only token is refused and audited.
 	call := `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"spawn_task","arguments":{"goal":"https://example.com"}}}`
 	out := decodeMCP(t, mcpPost(s, mcpTestReadToken, call))
 	if out.Error != nil || !out.Result.IsError || !strings.Contains(out.Result.Content[0].Text, db.APIScopeTaskCreate) {
@@ -455,7 +440,6 @@ func TestNormalizeAPITokenInput(t *testing.T) {
 	}
 }
 
-// mcpCallTool calls one tool through the repository's own MCP client.
 func mcpCallTool(t *testing.T, c *mcphttp.Client, name string, args map[string]any, out any) (string, error) {
 	t.Helper()
 	text, err := c.Call(context.Background(), name, args)
@@ -467,9 +451,6 @@ func mcpCallTool(t *testing.T, c *mcphttp.Client, name string, args map[string]a
 	return text, err
 }
 
-// End to end against PostgreSQL: admin API issues tokens, then the in-repo MCP
-// client drives the endpoint through creation, quota, company restriction,
-// control and revocation.
 func TestMCPServerPostgresEndToEnd(t *testing.T) {
 	m, err := NewManager(t.TempDir(), "")
 	if err != nil {
@@ -496,7 +477,6 @@ func TestMCPServerPostgresEndToEnd(t *testing.T) {
 	if err := m.pg.SetSetting(basicAuthKey, `{"enabled":false}`); err != nil {
 		t.Fatal(err)
 	}
-	// Start without a source allowlist whatever the database held before.
 	if err := m.pg.SetSetting(db.SettingMCPServerAccess, `{}`); err != nil {
 		t.Fatal(err)
 	}
@@ -530,7 +510,6 @@ func TestMCPServerPostgresEndToEnd(t *testing.T) {
 		return resp.StatusCode
 	}
 	suffix := strconv.FormatInt(time.Now().UnixNano(), 36)
-	// Company scope attributes by registrable domain, so each company owns its own.
 	inRoot, outRoot := "mcp-in-"+suffix+".com", "mcp-out-"+suffix+".org"
 	inScope, outOfScope := "app."+inRoot, "app."+outRoot
 	allowedID, _, _, _, _, err := m.pg.Companies().CreateCompanyWithScope("mcp-allowed-"+suffix, "", []db.ScopeInput{{Value: inRoot}}, "test")
@@ -570,7 +549,6 @@ func TestMCPServerPostgresEndToEnd(t *testing.T) {
 		return mcphttp.New(context.Background(), "artex", srv.URL+mcpEndpointPath, map[string]string{"Authorization": "Bearer " + token}, false)
 	}
 
-	// Disabled until an administrator turns it on.
 	if code := admin(http.MethodPut, "/api/mcp-server/settings", `{"enabled":false}`, nil); code != http.StatusOK {
 		t.Fatalf("disable status=%d", code)
 	}
@@ -584,7 +562,6 @@ func TestMCPServerPostgresEndToEnd(t *testing.T) {
 	if code := admin(http.MethodPut, "/api/mcp-server/settings", `{"enabled":true}`, nil); code != http.StatusOK {
 		t.Fatalf("enable status=%d", code)
 	}
-	// The plaintext is never stored or listed again.
 	var listed struct {
 		Tokens []map[string]any `json:"tokens"`
 	}
@@ -619,15 +596,15 @@ func TestMCPServerPostgresEndToEnd(t *testing.T) {
 		}
 		return out, err
 	}
-	parent, err := spawn(full, map[string]any{"description": "mcp parent " + suffix, "goal": "测试 https://" + inScope, "company_ids": []int64{allowedID}})
+	parent, err := spawn(full, map[string]any{"description": "mcp parent " + suffix, "goal": "Test https://" + inScope, "company_ids": []int64{allowedID}})
 	if err != nil || parent.TaskID == "" {
 		t.Fatalf("spawn parent: %+v err=%v", parent, err)
 	}
-	child, err := spawn(full, map[string]any{"description": "mcp child " + suffix, "goal": "测试 https://" + outOfScope, "parent_ref": parent.TaskID})
+	child, err := spawn(full, map[string]any{"description": "mcp child " + suffix, "goal": "Test https://" + outOfScope, "parent_ref": parent.TaskID})
 	if err != nil {
 		t.Fatalf("spawn child: %v", err)
 	}
-	if _, err := spawn(full, map[string]any{"goal": "third task"}); err == nil || !strings.Contains(err.Error(), "每小时") {
+	if _, err := spawn(full, map[string]any{"goal": "third task"}); err == nil || !strings.Contains(err.Error(), "Hourly") {
 		t.Fatalf("hourly quota not enforced: %v", err)
 	}
 	if _, err := spawn(full, map[string]any{"goal": "x", "company_ids": []int64{999999999}}); err == nil {
@@ -657,7 +634,6 @@ func TestMCPServerPostgresEndToEnd(t *testing.T) {
 		t.Fatalf("list_tasks by company=%+v", tasks)
 	}
 
-	// pause → paused, resume → running again, hint accepted.
 	var control spawned
 	if _, err := mcpCallTool(t, full, "pause_task", map[string]any{"task_id": parent.TaskID}, &control); err != nil || control.Status != "paused" {
 		t.Fatalf("pause: %+v err=%v", control, err)
@@ -668,7 +644,7 @@ func TestMCPServerPostgresEndToEnd(t *testing.T) {
 	if _, err := mcpCallTool(t, full, "resume_task", map[string]any{"task_id": parent.TaskID}, &control); err != nil || control.Status == "paused" {
 		t.Fatalf("resume: %+v err=%v", control, err)
 	}
-	if _, err := mcpCallTool(t, full, "add_task_hint", map[string]any{"task_id": parent.TaskID, "text": "重点看登录接口"}, nil); err != nil {
+	if _, err := mcpCallTool(t, full, "add_task_hint", map[string]any{"task_id": parent.TaskID, "text": "Focus on the login endpoint"}, nil); err != nil {
 		t.Fatalf("add_task_hint: %v", err)
 	}
 	if _, err := mcpCallTool(t, full, "add_task_hint", map[string]any{"task_id": parent.TaskID}, nil); err == nil {
@@ -685,7 +661,6 @@ func TestMCPServerPostgresEndToEnd(t *testing.T) {
 		}
 	}
 
-	// A company-restricted token sees and controls only that company's tasks.
 	scopedToken, _ := newToken(`{"name":"scoped","scopes":["read","task:create","task:control"],"company_ids":[` + strconv.FormatInt(allowedID, 10) + `],"max_active_tasks":1}`)
 	scoped, err := connect(scopedToken)
 	if err != nil {
@@ -701,7 +676,7 @@ func TestMCPServerPostgresEndToEnd(t *testing.T) {
 		}
 	}
 	for _, name := range []string{"get_task", "pause_task", "list_task_findings"} {
-		if _, err := mcpCallTool(t, scoped, name, map[string]any{"task_id": child.TaskID}, nil); err == nil || !strings.Contains(err.Error(), "不存在") {
+		if _, err := mcpCallTool(t, scoped, name, map[string]any{"task_id": child.TaskID}, nil); err == nil || !strings.Contains(err.Error(), "Does not exist") {
 			t.Errorf("%s on hidden task: %v", name, err)
 		}
 	}
@@ -712,23 +687,22 @@ func TestMCPServerPostgresEndToEnd(t *testing.T) {
 		t.Fatalf("restricted list_companies=%+v err=%v", companies, err)
 	}
 	for name, args := range map[string]map[string]any{
-		"no company":       {"goal": "测试 https://" + inScope},
-		"other company":    {"goal": "测试 https://" + inScope, "company_ids": []int64{otherID}},
-		"target elsewhere": {"goal": "测试 https://" + outOfScope, "company_ids": []int64{allowedID}},
-		"hidden parent":    {"goal": "测试 https://" + inScope, "company_ids": []int64{allowedID}, "parent_ref": child.TaskID},
+		"no company":       {"goal": "Test https://" + inScope},
+		"other company":    {"goal": "Test https://" + inScope, "company_ids": []int64{otherID}},
+		"target elsewhere": {"goal": "Test https://" + outOfScope, "company_ids": []int64{allowedID}},
+		"hidden parent":    {"goal": "Test https://" + inScope, "company_ids": []int64{allowedID}, "parent_ref": child.TaskID},
 	} {
 		if _, err := spawn(scoped, args); err == nil {
 			t.Errorf("restricted token: %s accepted", name)
 		}
 	}
-	if _, err := spawn(scoped, map[string]any{"goal": "测试 https://" + inScope, "company_ids": []int64{allowedID}}); err != nil {
+	if _, err := spawn(scoped, map[string]any{"goal": "Test https://" + inScope, "company_ids": []int64{allowedID}}); err != nil {
 		t.Fatalf("restricted spawn in scope: %v", err)
 	}
-	if _, err := spawn(scoped, map[string]any{"goal": "测试 https://" + inScope, "company_ids": []int64{allowedID}}); err == nil || !strings.Contains(err.Error(), "尚未结束") {
+	if _, err := spawn(scoped, map[string]any{"goal": "Test https://" + inScope, "company_ids": []int64{allowedID}}); err == nil || !strings.Contains(err.Error(), "Not finished yet") {
 		t.Fatalf("active-task quota not enforced: %v", err)
 	}
 
-	// Source allowlist through the admin API: the test client is on loopback.
 	var settings struct {
 		AllowedIPs []string `json:"allowed_ips"`
 		ClientIP   string   `json:"client_ip"`
@@ -753,7 +727,6 @@ func TestMCPServerPostgresEndToEnd(t *testing.T) {
 		t.Fatalf("clear allowlist status=%d settings=%+v", code, settings)
 	}
 
-	// Every call above was audited, refusals included.
 	var audit struct {
 		Entries []db.MCPAuditEntry `json:"entries"`
 	}
@@ -769,7 +742,6 @@ func TestMCPServerPostgresEndToEnd(t *testing.T) {
 		t.Fatalf("audit tools=%v refused=%d", seen, refused)
 	}
 
-	// Revocation takes effect on the very next request.
 	if code := admin(http.MethodPost, "/api/mcp-server/tokens/"+strconv.FormatInt(fullID, 10)+"/revoke", "", nil); code != http.StatusOK {
 		t.Fatalf("revoke status=%d", code)
 	}

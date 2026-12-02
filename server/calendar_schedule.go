@@ -35,8 +35,6 @@ func scheduleClock(day time.Time, clock string, loc *time.Location) time.Time {
 	return time.Date(day.Year(), day.Month(), day.Day(), h, m, 0, 0, loc)
 }
 
-// end before start means next-day end. Equal midnight means a full day;
-// 24:00 is accepted for the end and normalised by PostgreSQL.
 func windowBounds(day time.Time, s *db.TaskSchedule, loc *time.Location) (time.Time, *time.Time) {
 	start := scheduleClock(day, s.StartTime, loc)
 	if s.EndTime == "" {
@@ -76,8 +74,6 @@ func evaluateScheduleWindow(s *db.TaskSchedule, now time.Time) scheduleWindow {
 		}
 		active := !now.Before(start) && (end == nil || now.Before(*end))
 		complete := end != nil && !now.Before(*end)
-		// An open-ended one-shot remains active after its start until manually
-		// paused; there is no end boundary at which it could be considered missed.
 		key := "once:" + s.RunDate
 		if s.EndDate != "" {
 			key += ":" + s.EndDate
@@ -89,7 +85,6 @@ func evaluateScheduleWindow(s *db.TaskSchedule, now time.Time) scheduleWindow {
 		}
 		return w
 	}
-	// Once an unbounded weekly plan has started, it remains active.
 	if s.EndTime == "" && strings.HasPrefix(s.LastWindowKey, "active:") {
 		return scheduleWindow{active: true, key: s.LastWindowKey}
 	}
@@ -113,7 +108,6 @@ func evaluateScheduleWindow(s *db.TaskSchedule, now time.Time) scheduleWindow {
 			w.start = start
 			w.key = "active:" + start.Format("2006-01-02T15:04")
 			w.nextEnd = end
-			// Do not pause between adjacent windows (e.g. Saturday + Sunday full days).
 			continue
 		}
 		if start.After(now) && (w.nextStart == nil || start.Before(*w.nextStart)) {
@@ -126,17 +120,12 @@ func evaluateScheduleWindow(s *db.TaskSchedule, now time.Time) scheduleWindow {
 	return w
 }
 
-// evaluateRuntimeScheduleWindow applies startup/manual state to a calendar
-// window. A plan's creation date says nothing about when its next window opens.
 func evaluateRuntimeScheduleWindow(item *db.TaskSchedule, now, startedAt time.Time) scheduleWindow {
 	w := evaluateScheduleWindow(item, now)
 	if !item.Enabled || item.Status == "completed" {
 		w.active = false
 		return w
 	}
-	// Only suppress an unrecorded window that was already open at startup.
-	// An explicit configuration edit clears LastWindowKey and advances UpdatedAt;
-	// allow such edits (as well as newly-created plans) to enter the current window.
 	if w.active && item.LastWindowKey == "" && item.CreatedAt.Before(startedAt) &&
 		!item.UpdatedAt.After(startedAt) && !w.start.IsZero() && w.start.Before(startedAt) {
 		w.active = false
@@ -154,9 +143,6 @@ func evaluateRuntimeScheduleWindow(item *db.TaskSchedule, now, startedAt time.Ti
 	return w
 }
 
-// taskManualScheduleEnd allows only the selected task to run until the next
-// enabled calendar's end. The normal union of windows still governs overlapping
-// plans after that boundary. Open-ended or disabled plans impose no deadline.
 func (s *Server) taskManualScheduleEnd(taskID string, now time.Time) (*time.Time, error) {
 	id, err := strconv.ParseInt(taskID, 10, 64)
 	if err != nil {
@@ -188,9 +174,6 @@ func (s *Server) taskManualScheduleEnd(taskID string, now time.Time) (*time.Time
 	return until, nil
 }
 
-// proxyResumeInsideSchedule reports whether a task attached to any enabled
-// calendar is currently allowed to run. Tasks without a calendar remain
-// eligible. Manual schedule releases are honored through schedule_manual_until.
 func (s *Server) proxyResumeInsideSchedule(taskID string, now time.Time) (bool, error) {
 	id, err := strconv.ParseInt(taskID, 10, 64)
 	if err != nil {
@@ -247,9 +230,6 @@ func (sc *Scheduler) fireTaskSchedulesAt(now time.Time) {
 			}
 		}
 	}
-	// Persisted task-level manual starts survive ticks, FIFO promotion and
-	// restarts. Their deadline is the next calendar end, even if no scheduler
-	// tick ran inside that window.
 	rows, err := sc.pg.Query(`SELECT id FROM tasks WHERE schedule_manual_until > $1 AND deleted_at IS NULL`, now)
 	if err != nil {
 		return
@@ -267,7 +247,6 @@ func (sc *Scheduler) fireTaskSchedulesAt(now time.Time) {
 	if err != nil {
 		return
 	}
-	// Evaluate the union first, then control each task at most once per tick.
 	seen := map[int64]bool{}
 	for _, item := range items {
 		w := windows[item.ID]
@@ -285,12 +264,9 @@ func (sc *Scheduler) fireTaskSchedulesAt(now time.Time) {
 			if db.IsTerminal(state.Status) {
 				continue
 			}
-			// A proxy-paused task can remain paused when a calendar window ends
-			// during reconnect. Convert it to a schedule pause so a later probe
-			// cannot resume work outside the configured window.
 			if !open[id] && state.Paused && state.PauseReason == "paused_by_proxy" {
 				if err := sc.s.m.ConvertProxyPauseToSchedule(strconv.FormatInt(id, 10)); err != nil {
-					errors = append(errors, fmt.Sprintf("任务 #%d: %s", id, err))
+					errors = append(errors, fmt.Sprintf("Task #%d: %s", id, err))
 				}
 				continue
 			}
@@ -304,7 +280,6 @@ func (sc *Scheduler) fireTaskSchedulesAt(now time.Time) {
 			if action == "" {
 				continue
 			}
-			// Explicit user pauses are never automatically lifted.
 			if action == "resume" {
 				var managed bool
 				if err := sc.pg.QueryRow(`SELECT schedule_paused FROM tasks WHERE id=$1`, id).Scan(&managed); err != nil || !managed {
@@ -312,10 +287,10 @@ func (sc *Scheduler) fireTaskSchedulesAt(now time.Time) {
 				}
 			}
 			_, err := sc.s.applyTaskControlWithCause(t, action, agent.AbortPausedBySchedule)
-			message := "计划窗口"
+			message := "Scheduled window"
 			if err != nil {
 				message = err.Error()
-				errors = append(errors, fmt.Sprintf("任务 #%d: %s", id, message))
+				errors = append(errors, fmt.Sprintf("Task #%d: %s", id, message))
 			}
 			_ = sc.pg.RecordScheduleHistory(item.ID, id, action, err == nil, message)
 		}

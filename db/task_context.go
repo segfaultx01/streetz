@@ -10,7 +10,6 @@ import (
 
 const IntentBlockedLLMQuota = "llm_quota_exhausted"
 
-// TaskLLMProfile is one ordered entry in a task's explicit failover chain.
 type TaskLLMProfile struct {
 	ProfileID   int64      `json:"profile_id"`
 	Position    int        `json:"position"`
@@ -19,7 +18,6 @@ type TaskLLMProfile struct {
 	ExhaustedAt *time.Time `json:"exhausted_at,omitempty"`
 }
 
-// TaskSource identifies one directly related task and its exploration.
 type TaskSource struct {
 	TaskID        int64
 	ExplorationID int64
@@ -28,26 +26,18 @@ type TaskSource struct {
 	Status        string
 }
 
-// TaskLLMTransition reports the shared task-level result of marking one profile
-// quota-exhausted. NextProfileID is nil when the explicit chain is exhausted.
 type TaskLLMTransition struct {
 	PreviousProfileID int64
 	NextProfileID     *int64
 	ChainExhausted    bool
 	Advanced          bool
-	// Stale means the chain was replaced after the failing call selected its
-	// provider. The caller may retry a pre-stream request against the new chain,
-	// but must not report or persist a transition for this result.
-	Stale bool
+	Stale             bool
 }
 
 func (d *DB) hydrateTaskContext(t *Task) error {
 	if t == nil {
 		return nil
 	}
-	// A nil cursor on a non-empty chain is a persisted end-of-chain marker. Do not
-	// repair it from an earlier ready entry: the user may have manually selected a
-	// profile in the middle and legitimately exhausted every candidate after it.
 	legacyProfileID, activeProfileID, revision, chain, err := d.taskLLMContext(t.ID)
 	if err != nil {
 		return err
@@ -112,9 +102,6 @@ type taskBatchContext struct {
 	companyIDs      []int64
 }
 
-// hydrateTasksContext loads every task's LLM chain, source tasks, and company
-// scopes with three bulk queries. ListTasks used to issue these queries once per
-// task, making startup and task-list hydration grow as 3N+1 database round trips.
 func (d *DB) hydrateTasksContext(tasks []*Task) error {
 	if len(tasks) == 0 {
 		return nil
@@ -253,10 +240,6 @@ ORDER BY task_id, id`, ids)
 	return nil
 }
 
-// taskLLMContext reads the compatibility profile, current cursor, and ordered
-// chain in one statement. Runtime chain edits commit atomically, and one SQL
-// statement gives hydration one matching snapshot instead of a transient mix of
-// an old task cursor and a newly replaced chain (or vice versa).
 func (d *DB) taskLLMContext(taskID int64) (*int64, *int64, int64, []TaskLLMProfile, error) {
 	rows, err := d.Query(`
 SELECT t.llm_profile_id, t.active_llm_profile_id, t.llm_chain_revision,
@@ -337,8 +320,6 @@ func (d *DB) TaskSourceIDs(taskID int64) ([]int64, error) {
 	return out, rows.Err()
 }
 
-// TaskCompanyIDs returns the companies whose asset scopes are available to the
-// task. The task_scope rows remain the single source of truth.
 func (d *DB) TaskCompanyIDs(taskID int64) ([]int64, error) {
 	rows, err := d.Query(`
 SELECT company_id FROM task_scope
@@ -399,20 +380,12 @@ FROM task_llm_profiles WHERE task_id=$1 ORDER BY position`, taskID)
 	return out, rows.Err()
 }
 
-// ReplaceTaskLLMProfiles atomically replaces and resets the explicit task chain.
-// activeProfileID=0 selects the first entry. An empty list restores the existing
-// agent-binding/global fallback behavior.
-// 终态(done/failed/timeout)任务同样允许改链:任务结束后主 Agent 对话仍会走这条链,
-// 链上模型不可用时必须能换,否则已完成任务就再也没法交互了。
 func (d *DB) ReplaceTaskLLMProfiles(taskID int64, profileIDs []int64, activeProfileID int64) error {
 	tx, err := d.Begin()
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	// Keep the task -> profile lock order shared by all task LLM mutations and
-	// DeleteProfile. Inserts below may take KEY SHARE locks on llm_profiles for
-	// their foreign keys, so the task row must be locked before any of them.
 	var lockedID int64
 	if err := tx.QueryRow(`SELECT id FROM tasks WHERE id=$1 AND deleted_at IS NULL FOR UPDATE`, taskID).Scan(&lockedID); err != nil {
 		if err == sql.ErrNoRows {
@@ -452,15 +425,10 @@ WHERE id=$1`, taskID, active); err != nil {
 	return tx.Commit()
 }
 
-// MarkTaskLLMProfileQuotaExhausted advances the shared task cursor once. A late
-// in-flight error from an older profile records that entry as exhausted but does
-// not advance past the profile another call already selected.
 func (d *DB) MarkTaskLLMProfileQuotaExhausted(taskID, profileID int64, reason string) (TaskLLMTransition, error) {
 	return d.markTaskLLMProfileQuotaExhausted(taskID, profileID, 0, false, reason)
 }
 
-// MarkTaskLLMProfileQuotaExhaustedAtRevision applies a provider failure only
-// when it belongs to the chain snapshot used to start that call.
 func (d *DB) MarkTaskLLMProfileQuotaExhaustedAtRevision(taskID, profileID, revision int64, reason string) (TaskLLMTransition, error) {
 	return d.markTaskLLMProfileQuotaExhausted(taskID, profileID, revision, true, reason)
 }
@@ -491,15 +459,10 @@ func (d *DB) markTaskLLMProfileQuotaExhausted(taskID, profileID, revision int64,
 	if err := tx.QueryRow(`SELECT position, status FROM task_llm_profiles WHERE task_id=$1 AND profile_id=$2`, taskID, profileID).
 		Scan(&position, &entryStatus); err != nil {
 		if err == sql.ErrNoRows {
-			// The chain was edited while this request was in flight. Its provider
-			// error remains valid for the caller, but it must not mutate the new chain.
 			return out, tx.Commit()
 		}
 		return out, err
 	}
-	// Once the cursor reached the end, late failures must be idempotent. This also
-	// prevents an older in-flight request from reviving a ready entry before a
-	// manually selected starting position.
 	if !active.Valid {
 		out.ChainExhausted = true
 		return out, tx.Commit()

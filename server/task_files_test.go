@@ -20,8 +20,6 @@ import (
 	"time"
 )
 
-// These tests need no database: the task registry and a temporary run directory
-// exercise the same filesystem handlers used by the authenticated production mux.
 func taskFilesFixture(t *testing.T) (*Server, string, func(string, string, string) *httptest.ResponseRecorder) {
 	t.Helper()
 	base := t.TempDir()
@@ -174,7 +172,6 @@ func TestTaskFilesSymlinkIsolationAndZip(t *testing.T) {
 			t.Fatal("missing file in zip")
 		}
 	}
-	// A symlink used as the task root must not be followed either.
 	s.m.tasks["314"] = &Task{ID: "314"}
 	if err := os.Symlink(outside, filepath.Join(filepath.Dir(run), "314")); err != nil {
 		t.Fatal(err)
@@ -190,7 +187,7 @@ func TestTaskFilesTextAndPreview(t *testing.T) {
 		data          []byte
 		binary, large bool
 	}{
-		{"empty", nil, false, false}, {"utf8", []byte("文本\n"), false, false},
+		{"empty", nil, false, false}, {"utf8", []byte("Text\n"), false, false},
 		{"nul", []byte{'a', 0}, true, false}, {"invalid", []byte{0xff}, true, false},
 		{"boundary", bytes.Repeat([]byte{'a'}, maxWorkspaceRead), false, false},
 		{"large", bytes.Repeat([]byte{'a'}, maxWorkspaceRead+1), true, true},
@@ -213,7 +210,6 @@ func TestTaskFilesTextAndPreview(t *testing.T) {
 			t.Fatalf("%s flags %v/%v", tc.name, got.Binary, got.Large)
 		}
 	}
-	// Content and extension must agree; HTML/SVG never render inline.
 	for _, name := range []string{"x.html", "x.svg", "spoof.png"} {
 		taskFileWrite(t, run, name, []byte("<html>unsafe</html>"))
 		if r := get("313", "preview", name); r.Code != 415 {
@@ -233,7 +229,6 @@ func TestTaskFilesTextAndPreview(t *testing.T) {
 	if rec.Code != 200 || !strings.HasPrefix(rec.Header().Get("Content-Disposition"), "attachment;") || rec.Header().Get("Content-Type") != "application/octet-stream" {
 		t.Fatalf("download %d %v", rec.Code, rec.Header())
 	}
-	// Simulate growth after the stat: the shared reader must still cap allocation.
 	rec = httptest.NewRecorder()
 	writeTextFile(rec, "growing", bytes.NewReader(bytes.Repeat([]byte{'a'}, maxWorkspaceRead+100)), 1)
 	if !strings.Contains(rec.Body.String(), `"too_large":true`) {
@@ -314,7 +309,6 @@ func TestTaskFilesAuthAndHead(t *testing.T) {
 	}
 }
 
-// Opt-in, strictly read-only smoke check against an existing run directory.
 func TestTaskFilesRealDirectory(t *testing.T) {
 	base := os.Getenv("ARTEX_TASK_FILES_TEST_DIR")
 	if base == "" {

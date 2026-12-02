@@ -14,10 +14,6 @@ import (
 
 const maxTaskTemplateRequestBytes = 512 << 10
 
-// taskTemplateRequest uses pointers so PATCH can distinguish omitted fields from
-// explicit empty values. Empty values are still rejected by the DB validator.
-// category_id / intercept_rules presence is detected via the raw key set (see
-// decodeTaskTemplateRequest) so a PATCH can clear category to null.
 type taskTemplateRequest struct {
 	Name           *string                `json:"name"`
 	Description    *string                `json:"description"`
@@ -28,15 +24,13 @@ type taskTemplateRequest struct {
 	WorkerCount    *int                   `json:"worker_count"`
 }
 
-// decodeTaskTemplateRequest decodes the body into req and returns the set of
-// top-level keys present in the JSON (for PATCH presence detection).
 func decodeTaskTemplateRequest(w http.ResponseWriter, r *http.Request, req *taskTemplateRequest) (map[string]struct{}, bool) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxTaskTemplateRequestBytes)
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
 		var tooLarge *http.MaxBytesError
 		if errors.As(err, &tooLarge) {
-			writeErr(w, http.StatusRequestEntityTooLarge, "请求正文过大")
+			writeErr(w, http.StatusRequestEntityTooLarge, "Request body is too large")
 		} else {
 			writeErr(w, http.StatusBadRequest, err.Error())
 		}
@@ -67,7 +61,7 @@ func validateTaskTemplateRequest(req taskTemplateRequest) error {
 		{name: "name", value: req.Name, limit: db.MaxTaskTemplateNameRunes},
 		{name: "description", value: req.Description, limit: db.MaxTaskTemplateTextRunes},
 		{name: "goal", value: req.Goal, limit: db.MaxTaskTemplateTextRunes},
-		{name: "remark", value: req.Remark, limit: db.MaxTaskRemarkRunes}, // 与任务备注 normalizeRemark 上限一致
+		{name: "remark", value: req.Remark, limit: db.MaxTaskRemarkRunes},
 	}
 	for _, check := range checks {
 		if check.value == nil {
@@ -79,17 +73,17 @@ func validateTaskTemplateRequest(req taskTemplateRequest) error {
 		}
 		if utf8.RuneCountInString(value) > check.limit {
 			if check.name == "remark" {
-				return fmt.Errorf("备注最多 %d 个字符", check.limit)
+				return fmt.Errorf("Notes must be %d characters or fewer", check.limit)
 			}
-			return fmt.Errorf("%s 最多 %d 个字符", check.name, check.limit)
+			return fmt.Errorf("%s must be at most %d characters", check.name, check.limit)
 		}
 	}
 	if req.WorkerCount != nil {
 		if *req.WorkerCount < 0 {
-			return fmt.Errorf("Worker 运行数量不能为负数")
+			return fmt.Errorf("Worker count cannot be negative")
 		}
 		if *req.WorkerCount > db.MaxTaskWorkerCount {
-			return fmt.Errorf("Worker 运行数量最多 %d", db.MaxTaskWorkerCount)
+			return fmt.Errorf("Worker count must be %d or fewer", db.MaxTaskWorkerCount)
 		}
 	}
 	return nil
@@ -100,7 +94,7 @@ func writeTaskTemplateErr(w http.ResponseWriter, err error) {
 	case errors.Is(err, db.ErrTaskTemplateInvalid):
 		writeErr(w, http.StatusBadRequest, err.Error())
 	case errors.Is(err, db.ErrTaskTemplateNameConflict):
-		writeErr(w, http.StatusConflict, "模板名称已存在")
+		writeErr(w, http.StatusConflict, "A template with this name already exists")
 	case errors.Is(err, db.ErrTaskTemplateNotFound):
 		writeErr(w, http.StatusNotFound, "task template not found")
 	default:
@@ -136,7 +130,7 @@ func (s *Server) pgCreateTaskTemplate(w http.ResponseWriter, r *http.Request) {
 	}
 	rules, err := buildTaskInterceptRules(req.InterceptRules)
 	if err != nil {
-		writeErr(w, http.StatusBadRequest, "拦截/允许规则无效："+err.Error())
+		writeErr(w, http.StatusBadRequest, "Invalid intercept/allow rule:"+err.Error())
 		return
 	}
 	workerCount := 0
@@ -183,7 +177,7 @@ func (s *Server) pgUpdateTaskTemplate(w http.ResponseWriter, r *http.Request) {
 	_, remarkPresent := present["remark"]
 	_, workerPresent := present["worker_count"]
 	if req.Name == nil && req.Description == nil && req.Goal == nil && !catPresent && !rulesPresent && !remarkPresent && !workerPresent {
-		writeErr(w, http.StatusBadRequest, "至少需要提供 name、description、goal、remark、category_id、intercept_rules 或 worker_count")
+		writeErr(w, http.StatusBadRequest, "At least one of name, description, goal, remark, category_id, intercept_rules, or worker_count must be provided")
 		return
 	}
 	patch := db.TaskTemplatePatch{Name: req.Name, Description: req.Description, Goal: req.Goal}
@@ -202,7 +196,7 @@ func (s *Server) pgUpdateTaskTemplate(w http.ResponseWriter, r *http.Request) {
 	if rulesPresent {
 		rules, err := buildTaskInterceptRules(req.InterceptRules)
 		if err != nil {
-			writeErr(w, http.StatusBadRequest, "拦截/允许规则无效："+err.Error())
+			writeErr(w, http.StatusBadRequest, "Invalid intercept/allow rule:"+err.Error())
 			return
 		}
 		patch.SetInterceptRules = true

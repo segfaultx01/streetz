@@ -15,7 +15,6 @@ import (
 	actool "github.com/Autumn-27/norma/tool"
 )
 
-// NewBash keeps the SDK permission floor but runs commands through ARTEX's guard.
 func NewBash() actool.CoreTool {
 	base := actool.NewBash()
 	schema := maps.Clone(base.InputSchema())
@@ -50,8 +49,6 @@ func runGuardedBash(ctx context.Context, input json.RawMessage, tc *actool.ToolC
 		return actool.Errorf("Error: command is required"), nil
 	}
 
-	// Custom command tools can invoke this handler directly, outside norma's
-	// permission pipeline. Always enforce the same catastrophic-command floor.
 	if dec := actool.NewBash().CheckPermissions(ctx, input, permission.Context{}); dec.Behavior == permission.Deny {
 		return actool.Errorf(dec.Message), nil
 	}

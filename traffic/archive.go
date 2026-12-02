@@ -13,9 +13,6 @@ import (
 	"strings"
 )
 
-// ArchiveSnapshot is the portable traffic subset embedded in one task archive.
-// Large content-addressed bodies are copied alongside this manifest rather than
-// base64-encoded, preserving deduplication and allowing the tar writer to stream.
 type ArchiveSnapshot struct {
 	Version   int               `json:"version"`
 	Exchanges []ArchiveExchange `json:"exchanges"`
@@ -41,9 +38,6 @@ type ArchiveExchange struct {
 	RespBlob    string `json:"resp_blob,omitempty"`
 }
 
-// ExportHosts writes an exact-host snapshot to dir. It holds the traffic writer
-// lock while reading SQLite and blobs, so each body and its index row come from
-// one consistent point in time.
 func (t *Traffic) ExportHosts(hosts []string, dir string) (int64, error) {
 	if t == nil || len(hosts) == 0 {
 		return 0, nil
@@ -127,8 +121,6 @@ FROM exchange_bodies WHERE id=?`, item.ID).Scan(&item.ReqHead, &item.ReqBody, &r
 	return int64(len(snapshot.Exchanges)), nil
 }
 
-// ImportArchive imports only missing exchange IDs. Current hot rows always win,
-// and repeated restore attempts are safe after a partial external failure.
 func (t *Traffic) ImportArchive(dir string) (int64, error) {
 	if t == nil {
 		return 0, nil

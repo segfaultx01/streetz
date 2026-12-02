@@ -13,11 +13,6 @@ import (
 	"github.com/Autumn-27/norma/llm"
 )
 
-// End-to-end through a real norma provider: the Capture rides the context into
-// norma, survives its internal request building, and comes back holding the
-// exact bytes buildBody() put on the wire. This is the load-bearing assumption
-// of the whole feature — norma must propagate the caller's context down to
-// http.NewRequestWithContext.
 func TestCapturePropagatesThroughNormaProvider(t *testing.T) {
 	sse := strings.Join([]string{
 		`event: message_start`,
@@ -34,8 +29,6 @@ func TestCapturePropagatesThroughNormaProvider(t *testing.T) {
 		``,
 	}, "\n")
 
-	// Record exactly what the server receives, so the capture can be compared
-	// against it byte for byte rather than merely spot-checked for fields.
 	var gotPath, serverSaw string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotPath = r.URL.Path
@@ -88,15 +81,10 @@ func TestCapturePropagatesThroughNormaProvider(t *testing.T) {
 		t.Fatalf("path=%q", gotPath)
 	}
 
-	// The raw request must be what norma actually sent, not the recorder's
-	// re-serialization — which is exactly why it carries fields the normalized
-	// view drops.
 	raw := capt.RawRequest()
 	if raw == "" {
 		t.Fatal("no raw request captured — context did not reach the transport")
 	}
-	// The load-bearing claim: what we stored equals, byte for byte, what the
-	// server received — not merely "has the right fields".
 	if raw != serverSaw {
 		t.Fatalf("captured request != what the server received:\n got: %q\nsaw: %q", raw, serverSaw)
 	}
@@ -110,7 +98,6 @@ func TestCapturePropagatesThroughNormaProvider(t *testing.T) {
 	if body["stream"] != true {
 		t.Errorf("stream=%v want true", body["stream"])
 	}
-	// The full tool schema is the headline gain: the normalized view keeps names only.
 	tools, _ := body["tools"].([]any)
 	if len(tools) != 1 {
 		t.Fatalf("tools=%v", body["tools"])
@@ -123,8 +110,6 @@ func TestCapturePropagatesThroughNormaProvider(t *testing.T) {
 		t.Errorf("tool input_schema missing: %v", tool)
 	}
 
-	// And the response is the untouched SSE frames, including the events the
-	// recorder never turns into stored output.
 	if capt.RawResponse() != sse {
 		t.Errorf("RawResponse mismatch:\n got: %q\nwant: %q", capt.RawResponse(), sse)
 	}

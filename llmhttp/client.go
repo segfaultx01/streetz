@@ -1,6 +1,3 @@
-// Package llmhttp contains the shared outbound HTTP client construction used by
-// LLM endpoints. An empty proxy deliberately means direct and does not inherit
-// HTTP_PROXY/HTTPS_PROXY from the process environment.
 package llmhttp
 
 import (
@@ -10,8 +7,6 @@ import (
 	"strings"
 )
 
-// NewClient builds an HTTP client for an LLM endpoint. Supported proxies are
-// http, https, and socks5, matching the profile configuration contract.
 func NewClient(rawProxy string) (*http.Client, error) {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	rawProxy = strings.TrimSpace(rawProxy)

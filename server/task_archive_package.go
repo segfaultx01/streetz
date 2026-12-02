@@ -23,7 +23,7 @@ const (
 	archiveDirMode  = 0o700
 	archiveFileMode = 0o600
 	maxArchiveFiles = 1_000_000
-	maxArchiveBytes = int64(1 << 47) // 128 TiB safety ceiling for corrupt headers.
+	maxArchiveBytes = int64(1 << 47)
 )
 
 type archiveFileMove struct {
@@ -97,10 +97,6 @@ func stageTaskArchiveFiles(dataDir string, archiveID int64, taskID string, explo
 		if err := json.Unmarshal(raw, &stage.journal); err != nil {
 			return nil, fmt.Errorf("read task archive staging journal: %w", err)
 		}
-		// The journal is written before the first rename, so its presence does not mean
-		// the payload is complete: a previous round may have failed mid-loop with a
-		// rollback that itself errored, which leaves the root in place. Replay the moves
-		// rather than packaging a payload that is missing transcripts or workspace files.
 		if err := os.MkdirAll(filepath.Join(stage.payload, "files"), archiveDirMode); err != nil {
 			return nil, err
 		}
@@ -138,8 +134,6 @@ func stageTaskArchiveFiles(dataDir string, archiveID int64, taskID string, explo
 			Source: filepath.Join(transcriptDir, name), Relative: filepath.Join("files", "transcripts", name),
 		})
 	}
-	// Persist the complete plan before the first rename. Recovery can therefore
-	// roll back any prefix of the moves after an abrupt process termination.
 	stage.journal.Moves = targets
 	if err := writeArchiveJournal(journalPath, stage.journal); err != nil {
 		_ = stage.rollback()
@@ -152,9 +146,6 @@ func stageTaskArchiveFiles(dataDir string, archiveID int64, taskID string, explo
 	return stage, nil
 }
 
-// applyMoves performs the renames recorded in the journal. Entries already sitting
-// in the payload are skipped, so an interrupted staging round can be resumed in
-// place without moving anything twice.
 func (s *taskArchiveFileStage) applyMoves() error {
 	for _, move := range s.journal.Moves {
 		destination := filepath.Join(s.payload, move.Relative)
@@ -165,8 +156,6 @@ func (s *taskArchiveFileStage) applyMoves() error {
 		}
 		if _, err := os.Lstat(move.Source); err != nil {
 			if os.IsNotExist(err) {
-				// Neither side exists: the path was removed outside the archive flow
-				// after the journal was written. Nothing can be staged for it.
 				continue
 			}
 			return err
@@ -315,10 +304,6 @@ func (s *taskArchiveRestoreFiles) commit() error {
 	return os.RemoveAll(s.extracted)
 }
 
-// recoverTaskArchiveRestoreStages resolves file installs left by an interrupted
-// restore. If PostgreSQL committed, installed files are authoritative and only
-// the extraction directory is stale. Otherwise all completed renames are moved
-// back so the persistent restore job can retry from a clean destination.
 func recoverTaskArchiveRestoreStages(dataDir string, pg *pgdb.DB) error {
 	parent := filepath.Join(taskArchiveRoot(dataDir), ".restore")
 	entries, err := os.ReadDir(parent)
@@ -336,7 +321,6 @@ func recoverTaskArchiveRestoreStages(dataDir string, pg *pgdb.DB) error {
 		root := filepath.Join(parent, entry.Name())
 		raw, err := os.ReadFile(filepath.Join(root, "restore-journal.json"))
 		if os.IsNotExist(err) {
-			// Extraction was interrupted before any destination rename.
 			if err := os.RemoveAll(root); err != nil {
 				errs = append(errs, err)
 			}
@@ -383,9 +367,6 @@ func recoverTaskArchiveRestoreStages(dataDir string, pg *pgdb.DB) error {
 	return errors.Join(errs...)
 }
 
-// recoverTaskArchiveStages resolves file renames left by an interrupted archive.
-// A committed cold task already has a verified package, so stale staging can be
-// discarded; otherwise files are moved back before the persistent job retries.
 func recoverTaskArchiveStages(dataDir string, pg *pgdb.DB) error {
 	parent := filepath.Join(taskArchiveRoot(dataDir), ".staging")
 	entries, err := os.ReadDir(parent)
@@ -403,12 +384,6 @@ func recoverTaskArchiveStages(dataDir string, pg *pgdb.DB) error {
 		root := filepath.Join(parent, entry.Name())
 		raw, err := os.ReadFile(filepath.Join(root, "journal.json"))
 		if os.IsNotExist(err) {
-			// Either staging died between creating the directory tree and writing the
-			// journal — no rename had run, so payload holds nothing — or commit/rollback
-			// failed part-way through removing the root, in which case payload only holds
-			// copies already inside the package. Without a journal there is nothing to
-			// roll back, and reporting an error here keeps the archive worker from ever
-			// starting, so discard the directory instead.
 			if err := os.RemoveAll(root); err != nil {
 				errs = append(errs, err)
 			}
@@ -482,7 +457,6 @@ func recoverTaskArchiveDeletePackages(dataDir string, pg *pgdb.DB) error {
 			continue
 		}
 		if archive.State == pgdb.DeleteQueued || archive.State == pgdb.Deleting || archive.State == pgdb.DeleteFailed {
-			// The idempotent delete worker consumes the staged path directly.
 			continue
 		}
 		if _, err := os.Lstat(original); err == nil {
@@ -503,7 +477,7 @@ func stageTaskArchivePackageDelete(archivePath string, archiveID int64) (string,
 	staged := archivePath + fmt.Sprintf(".deleting-%d", archiveID)
 	if _, err := os.Lstat(staged); err == nil {
 		if _, originalErr := os.Lstat(archivePath); originalErr == nil {
-			return staged, false, errors.New("归档包原文件和删除暂存文件同时存在")
+			return staged, false, errors.New("Both original Archive file and deletion staging file exist")
 		} else if !os.IsNotExist(originalErr) {
 			return staged, false, originalErr
 		}
@@ -578,12 +552,7 @@ func writeTaskArchivePackage(path, payloadDir string, snapshot *pgdb.TaskArchive
 			return err
 		}
 		if !info.IsDir() && !info.Mode().IsRegular() {
-			// 归档格式端到端只支持普通文件与目录（解包端对其它类型直接报错），
-			// 无法还原符号链接、Unix socket、命名管道等特殊文件。跳过而非整包失败：
-			// 不跟随符号链接（lstat，不越出目录树），避免 tar.FileInfoHeader 对 socket
-			// 报错或 os.Open 对 FIFO 阻塞，也不写入不支持的条目；符号链接指向树内时目标
-			// 文件本身仍会被单独遍历归档。
-			log.Printf("[task-archive] 跳过%s（归档不支持，不影响其它文件）：%s", unsupportedArchiveEntryKind(info.Mode()), filepath.ToSlash(relative))
+			log.Printf("[task-archive] skipped %s (unsupported by Archive, other files unaffected): %s", unsupportedArchiveEntryKind(info.Mode()), filepath.ToSlash(relative))
 			return nil
 		}
 		header, err := tar.FileInfoHeader(info, "")
@@ -643,15 +612,15 @@ func writeTaskArchivePackage(path, payloadDir string, snapshot *pgdb.TaskArchive
 func unsupportedArchiveEntryKind(mode fs.FileMode) string {
 	switch {
 	case mode&fs.ModeSymlink != 0:
-		return "符号链接"
+		return "symlink"
 	case mode&fs.ModeSocket != 0:
 		return "Unix socket"
 	case mode&fs.ModeNamedPipe != 0:
-		return "命名管道"
+		return "named pipe"
 	case mode&fs.ModeDevice != 0:
-		return "设备文件"
+		return "device file"
 	default:
-		return fmt.Sprintf("特殊文件(%s)", mode.Type())
+		return fmt.Sprintf("special file (%s)", mode.Type())
 	}
 }
 
@@ -676,8 +645,6 @@ func extractTaskArchivePackage(path, expectedSHA, destination string) error {
 	return extractTarZst(file, destination, maxArchiveFiles)
 }
 
-// extractTarZst unpacks a zstd-compressed tar stream of plain files and
-// directories into destination, refusing entries that would escape it.
 func extractTarZst(input io.Reader, destination string, maxFiles int) error {
 	decoder, err := zstd.NewReader(input)
 	if err != nil {

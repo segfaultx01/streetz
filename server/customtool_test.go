@@ -14,9 +14,8 @@ import (
 )
 
 func TestRenderTemplateCommand(t *testing.T) {
-	// command: string params shell-quoted; array → JSON (also quoted).
 	got := renderTemplate("nmap -p {ports} {target}", map[string]any{
-		"target": "10.0.0.1; rm -rf /", // injection attempt → must be single-quoted
+		"target": "10.0.0.1; rm -rf /",
 		"ports":  []any{80.0, 443.0},
 	}, shellQuote)
 	if !strings.Contains(got, `'10.0.0.1; rm -rf /'`) {
@@ -31,7 +30,6 @@ func TestRenderTemplateCommand(t *testing.T) {
 }
 
 func TestRenderTemplateHTTP(t *testing.T) {
-	// http: identity (no shell quoting) — raw substitution into url/body.
 	got := renderTemplate("https://x/submit?flag={flag}", map[string]any{"flag": "CTF{abc}"}, identity)
 	if got != "https://x/submit?flag=CTF{abc}" {
 		t.Fatalf("http render: %q", got)
@@ -46,9 +44,9 @@ func TestScalarStr(t *testing.T) {
 	}{
 		{"hi", "hi", true},
 		{true, "true", true},
-		{float64(80), "80", true},   // integer-valued float → no decimal
-		{float64(1.5), "1.5", true}, // real float
-		{[]any{1, 2}, "", false},    // array → not scalar
+		{float64(80), "80", true},
+		{float64(1.5), "1.5", true},
+		{[]any{1, 2}, "", false},
 		{map[string]any{}, "", false},
 	}
 	for _, c := range cases {
@@ -60,13 +58,11 @@ func TestScalarStr(t *testing.T) {
 }
 
 func TestEnsureSchema(t *testing.T) {
-	// empty → thin {args:string}
 	m := ensureSchema(nil)
 	props, _ := m["properties"].(map[string]any)
 	if _, ok := props["args"]; !ok {
 		t.Fatalf("empty schema should default to args: %v", m)
 	}
-	// non-empty → passthrough
 	raw := json.RawMessage(`{"type":"object","properties":{"target":{"type":"string"}}}`)
 	m2 := ensureSchema(raw)
 	p2, _ := m2["properties"].(map[string]any)
@@ -81,9 +77,6 @@ func TestShellQuote(t *testing.T) {
 	}
 }
 
-// TestExecPython runs a real Python script end-to-end: it must read params from
-// stdin JSON and the mirrored env var, then print — verifying the whole script
-// param-passing path. Skips if no python3.
 func TestExecPython(t *testing.T) {
 	interp, err := exec.LookPath("python3")
 	if err != nil {
@@ -108,9 +101,6 @@ print("port=" + str(a["port"]))
 	}
 }
 
-// TestRunHTTPTool functionally exercises the http executor against a local server:
-// method/url/header/body templates are rendered from params, the request is sent,
-// and the response status+body are returned. No recording proxy → s.m untouched.
 func TestRunHTTPTool(t *testing.T) {
 	var gotMethod, gotAuth, gotBody string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -166,11 +156,8 @@ func TestDetectPython(t *testing.T) {
 	}
 }
 
-// The http tool must truncate an oversized response through norma's Capture, the
-// same valve every other tool uses — a session with no OutputDir falls back to a
-// head+tail cut, so a body far past the default cap comes back shortened.
 func TestHTTPToolTruncatesLargeBody(t *testing.T) {
-	big := strings.Repeat("x", 40000) // past Capture's 30000 default
+	big := strings.Repeat("x", 40000)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(big))
 	}))

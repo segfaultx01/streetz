@@ -9,7 +9,7 @@ import (
 )
 
 func testIntelligenceInput() IntelligenceInput {
-	return IntelligenceInput{Kind: "credential", Title: "测试数据库账号", Content: `{"username":"qa","password":"local-fixture-secret"}`, Evidence: "本机测试配置文件 /tmp/fixture", Confidence: "observed"}
+	return IntelligenceInput{Kind: "credential", Title: "Test database account", Content: `{"username":"qa","password":"local-fixture-secret"}`, Evidence: "Local test config file /tmp/fixture", Confidence: "observed"}
 }
 func TestIntelligenceValidation(t *testing.T) {
 	for _, change := range []func(*IntelligenceInput){
@@ -56,7 +56,7 @@ func TestIntelligenceProvenanceDedupAndDirectContent(t *testing.T) {
 		t.Fatal(err)
 	}
 	in.Content = `{ "password":"local-fixture-secret", "username":"qa" }`
-	in.Title = "不同标题"
+	in.Title = "Different title"
 	again, err := d.RecordIntelligence(t.Context(), first.ID, node, "worker-qa", in)
 	if err != nil || again.ID != item.ID {
 		t.Fatalf("dedup failed: %+v %v", again, err)
@@ -187,7 +187,6 @@ func TestIntelligenceSourceSessionUsesGraphProvenance(t *testing.T) {
 			t.Fatalf("list source: %+v", item)
 		}
 	}
-	// Multiple yielding parents must not send the user to an arbitrary worker.
 	other, err := store.AddIntent(map[string]any{"summary": "other worker"}, 5, nil, "qa")
 	if err != nil {
 		t.Fatal(err)
@@ -204,7 +203,6 @@ func TestIntelligenceSourceSessionUsesGraphProvenance(t *testing.T) {
 			t.Fatalf("ambiguous fact has exact session: %+v", item)
 		}
 	}
-	// No guessed session from a display label when graph provenance is absent.
 	in := testIntelligenceInput()
 	in.Content = "orphan fixture"
 	item, err := d.RecordIntelligence(t.Context(), task.ID, 0, "work#3", in)
@@ -215,7 +213,6 @@ func TestIntelligenceSourceSessionUsesGraphProvenance(t *testing.T) {
 	if err != nil || got.SourceSession != "" {
 		t.Fatalf("guessed session: %+v %v", got, err)
 	}
-	// Asset IDs resolve across categories.
 	assetID, err := d.Assets().UpsertHTTPService(UpsertHTTPServiceReq{URL: fmt.Sprintf("https://navigation-%d.example.invalid", task.ID), TaskID: task.ID})
 	if err != nil {
 		t.Fatal(err)

@@ -19,26 +19,26 @@ func TestReportExportsIncludeFindingRemark(t *testing.T) {
 	now := time.Date(2026, 11, 27, 10, 0, 0, 0, time.UTC)
 	f := &db.DBFinding{
 		ID:        42,
-		Name:      "后台越权导出",
+		Name:      "Admin Panel Unauthorized Export",
 		VulnClass: "IDOR",
 		Severity:  db.SeverityHigh,
 		Status:    db.FindingConfirmed,
-		Summary:   "普通用户可导出管理员报表",
-		Remark:    "已与业务确认，本周五前修复",
+		Summary:   "Regular users can export administrator reports",
+		Remark:    "Confirmed with business team; fix scheduled before this Friday",
 		Evidence:  "GET /api/export?id=1 HTTP/1.1",
 		CreatedAt: now,
 	}
 
 	combined := report.FindingsMarkdown([]*db.DBFinding{f}, now)
-	if !strings.Contains(combined, "**备注：**\n\n已与业务确认，本周五前修复") {
+	if !strings.Contains(combined, "**Notes:**\n\nConfirmed with business team; fix scheduled before this Friday") {
 		t.Fatalf("combined markdown missing remark:\n%s", combined)
 	}
 	single := report.SingleFindingMarkdown(f, now)
-	if !strings.Contains(single, "## 备注\n\n已与业务确认，本周五前修复") {
+	if !strings.Contains(single, "## Notes\n\nConfirmed with business team; fix scheduled before this Friday") {
 		t.Fatalf("single markdown missing remark:\n%s", single)
 	}
 	csvOut := string(report.FindingsCSV([]*db.DBFinding{f}))
-	if !strings.Contains(csvOut, "备注") || !strings.Contains(csvOut, "已与业务确认，本周五前修复") {
+	if !strings.Contains(csvOut, "Notes") || !strings.Contains(csvOut, "Confirmed with business team; fix scheduled before this Friday") {
 		t.Fatalf("csv missing remark:\n%s", csvOut)
 	}
 }
@@ -62,7 +62,7 @@ func TestPatchFindingManualEditAndRemark(t *testing.T) {
 	}
 
 	vc := fmt.Sprintf("__test_patch_finding_%d__", time.Now().UnixNano())
-	fid, err := pg.AddFinding(0, 0, vc, "原始标题", db.SeverityMedium, "原始摘要", "原始证据", "worker", nil)
+	fid, err := pg.AddFinding(0, 0, vc, "Original title", db.SeverityMedium, "Original summary", "Original evidence", "worker", nil)
 	if err != nil {
 		t.Fatalf("AddFinding: %v", err)
 	}
@@ -77,32 +77,29 @@ func TestPatchFindingManualEditAndRemark(t *testing.T) {
 	}
 	idStr := fmt.Sprintf("%d", fid)
 
-	// Empty payload must return 400.
 	if w := patch(idStr, `{}`); w.Code != http.StatusBadRequest {
 		t.Fatalf("empty patch: want 400 got %d %s", w.Code, w.Body.String())
 	}
 
-	// Over-limit remark must return 400 and must NOT partially mutate name.
-	tooLong := strings.Repeat("注", db.MaxFindingRemarkRunes+1)
-	badBody, _ := json.Marshal(map[string]string{"name": "不应生效", "remark": tooLong})
+	tooLong := strings.Repeat("Note", db.MaxFindingRemarkRunes+1)
+	badBody, _ := json.Marshal(map[string]string{"name": "Should not take effect", "remark": tooLong})
 	if w := patch(idStr, string(badBody)); w.Code != http.StatusBadRequest {
 		t.Fatalf("over-limit remark: want 400 got %d %s", w.Code, w.Body.String())
 	}
 	before, _ := pg.GetFinding(fid)
-	if before.Name != "原始标题" || before.Remark != "" {
+	if before.Name != "Original title" || before.Remark != "" {
 		t.Fatalf("validation failure mutated row: %+v", before)
 	}
 
-	// Edit all fields at once.
 	fullBody, _ := json.Marshal(map[string]string{
-		"name":      "手工修改后的标题",
+		"name":      "Manually edited title",
 		"vulnclass": vc + "_edited",
 		"severity":  db.SeverityCritical,
 		"status":    db.FindingConfirmed,
-		"summary":   "手工修改后的摘要",
+		"summary":   "Manually edited summary",
 		"evidence":  "  indented evidence line\nline 2",
-		"report":    "## 手工报告\n\n细节说明",
-		"remark":    "  需要复核支付接口权限  ",
+		"report":    "## Manual report\n\nDetailed notes",
+		"remark":    "  Need to recheck payment endpoint permissions  ",
 	})
 	w := patch(idStr, string(fullBody))
 	if w.Code != http.StatusOK {
@@ -112,14 +109,13 @@ func TestPatchFindingManualEditAndRemark(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &dto); err != nil {
 		t.Fatalf("decode dto: %v", err)
 	}
-	if dto.Name != "手工修改后的标题" || dto.VulnClass != vc+"_edited" || dto.Severity != db.SeverityCritical ||
-		dto.Status != db.FindingConfirmed || dto.Summary != "手工修改后的摘要" ||
-		dto.Evidence != "  indented evidence line\nline 2" || dto.Report != "## 手工报告\n\n细节说明" ||
-		dto.Remark != "需要复核支付接口权限" {
+	if dto.Name != "Manually edited title" || dto.VulnClass != vc+"_edited" || dto.Severity != db.SeverityCritical ||
+		dto.Status != db.FindingConfirmed || dto.Summary != "Manually edited summary" ||
+		dto.Evidence != "  indented evidence line\nline 2" || dto.Report != "## Manual report\n\nDetailed notes" ||
+		dto.Remark != "Need to recheck payment endpoint permissions" {
 		t.Fatalf("unexpected patched dto: %+v", dto)
 	}
 
-	// Clearing remark to empty string persists cleanly.
 	w = patch(idStr, `{"remark":"   "}`)
 	if w.Code != http.StatusOK {
 		t.Fatalf("clear remark: want 200 got %d %s", w.Code, w.Body.String())
@@ -128,7 +124,7 @@ func TestPatchFindingManualEditAndRemark(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &cleared); err != nil {
 		t.Fatalf("decode cleared dto: %v", err)
 	}
-	if cleared.Remark != "" || cleared.Name != "手工修改后的标题" {
+	if cleared.Remark != "" || cleared.Name != "Manually edited title" {
 		t.Fatalf("unexpected cleared dto: %+v", cleared)
 	}
 }

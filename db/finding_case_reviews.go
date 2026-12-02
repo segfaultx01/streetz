@@ -9,7 +9,7 @@ import (
 	"sort"
 )
 
-var ErrFindingCaseReviewBusy = errors.New("该任务已有排队或运行中的漏洞整理，请等待完成或停止后重试")
+var ErrFindingCaseReviewBusy = errors.New("This task already has a queued or running finding triage; wait for it to finish or stop it before retrying")
 
 type FindingCaseReviewReservation struct {
 	TaskID         int64
@@ -17,8 +17,6 @@ type FindingCaseReviewReservation struct {
 	FindingIDs     []int64
 }
 
-// Reserve all source tasks atomically, so a concurrent click cannot start a
-// second review and a mixed-task request cannot partially enqueue its work.
 func (d *DB) CreateFindingCaseReviews(ctx context.Context, batches map[int64][]int64) ([]FindingCaseReviewReservation, error) {
 	tasks := make([]int64, 0, len(batches))
 	for task := range batches {
@@ -36,7 +34,7 @@ func (d *DB) CreateFindingCaseReviews(ctx context.Context, batches map[int64][]i
 				return err
 			}
 			if busy {
-				return fmt.Errorf("%w（任务 #%d）", ErrFindingCaseReviewBusy, task)
+				return fmt.Errorf("%w (task #%d)", ErrFindingCaseReviewBusy, task)
 			}
 		}
 		for _, task := range tasks {
@@ -52,19 +50,19 @@ func (d *DB) CreateFindingCaseReviews(ctx context.Context, batches map[int64][]i
 					return err
 				}
 				if source != task {
-					return errors.New("所选漏洞不属于来源任务")
+					return errors.New("Selected findings do not belong to the source task")
 				}
 				ids = append(ids, id)
 			}
 			if len(ids) == 0 {
-				return errors.New("请选择原始上报")
+				return errors.New("Please select original reports")
 			}
 			raw, err := json.Marshal(ids)
 			if err != nil {
 				return err
 			}
 			var conv int64
-			if err := tx.QueryRow(`INSERT INTO conversations(agent_key,title) VALUES('reporter',$1) RETURNING id`, fmt.Sprintf("漏洞整理 · task#%d", task)).Scan(&conv); err != nil {
+			if err := tx.QueryRow(`INSERT INTO conversations(agent_key,title) VALUES('reporter',$1) RETURNING id`, fmt.Sprintf("Finding triage · task#%d", task)).Scan(&conv); err != nil {
 				return err
 			}
 			if _, err := tx.Exec(`INSERT INTO finding_case_review_runs(conversation_id,task_id,finding_ids) VALUES($1,$2,$3)`, conv, task, string(raw)); err != nil {
@@ -80,9 +78,6 @@ func (d *DB) CreateFindingCaseReviews(ctx context.Context, batches map[int64][]i
 	return out, nil
 }
 
-// ListFindingIDsByTask resolves findings matching f that belong to an existing
-// task, grouped by task_id (newest first within each task) and capped at
-// maxPerTask per task when maxPerTask > 0.
 func (d *DB) ListFindingIDsByTask(f FindingFilter, maxPerTask int) (map[int64][]int64, error) {
 	scoped, err := d.applyAssetScope(f)
 	if err != nil {
@@ -113,10 +108,6 @@ func (d *DB) ListFindingIDsByTask(f FindingFilter, maxPerTask int) (map[int64][]
 	return out, rows.Err()
 }
 
-// CreateAutoFindingCaseReviews reserves per-task AI auto-merge runs atomically.
-// Unlike CreateFindingCaseReviews, tasks that already have a queued or running
-// review are skipped (counted in skippedBusy) so other idle tasks can proceed.
-// If every requested task is busy, ErrFindingCaseReviewBusy is returned.
 func (d *DB) CreateAutoFindingCaseReviews(ctx context.Context, batches map[int64][]int64) ([]FindingCaseReviewReservation, int, error) {
 	tasks := make([]int64, 0, len(batches))
 	for task := range batches {
@@ -177,7 +168,7 @@ func (d *DB) CreateAutoFindingCaseReviews(ctx context.Context, batches map[int64
 				return err
 			}
 			var conv int64
-			if err := tx.QueryRow(`INSERT INTO conversations(agent_key,title) VALUES('reporter',$1) RETURNING id`, fmt.Sprintf("AI 漏洞合并 · task#%d", task)).Scan(&conv); err != nil {
+			if err := tx.QueryRow(`INSERT INTO conversations(agent_key,title) VALUES('reporter',$1) RETURNING id`, fmt.Sprintf("AI finding merge · task#%d", task)).Scan(&conv); err != nil {
 				return err
 			}
 			if _, err := tx.Exec(`INSERT INTO finding_case_review_runs(conversation_id,task_id,finding_ids) VALUES($1,$2,$3)`, conv, task, string(raw)); err != nil {

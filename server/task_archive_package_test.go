@@ -107,7 +107,6 @@ func TestTaskArchivePackageSkipsSymlink(t *testing.T) {
 	if err := os.WriteFile(regular, []byte("keep me"), archiveFileMode); err != nil {
 		t.Fatal(err)
 	}
-	// 工作目录里出现的符号链接应被跳过，而不是让整个归档失败。
 	if err := os.Symlink(regular, filepath.Join(payload, "link.txt")); err != nil {
 		t.Skipf("symlink unsupported on this platform: %v", err)
 	}
@@ -131,8 +130,6 @@ func TestTaskArchivePackageSkipsSymlink(t *testing.T) {
 }
 
 func TestTaskArchivePackageSkipsUnixSocket(t *testing.T) {
-	// Unix domain socket paths are capped around 104 bytes on macOS / 108 on Linux,
-	// so prefer a short temp directory under /tmp when available.
 	tempBase := ""
 	if info, err := os.Stat("/tmp"); err == nil && info.IsDir() {
 		tempBase = "/tmp"

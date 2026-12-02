@@ -22,20 +22,6 @@ import (
 	"github.com/klauspost/compress/zstd"
 )
 
-// 一键备份 / 恢复（迁移数据）。
-//
-// 备份包是 tar.zst，结构：
-//
-//	db/<table>.copy   PostgreSQL 各表的 COPY 文本数据（大表按分片追加 .000001…）
-//	files/<rel>       数据目录（任务工作区、会话、流量、证据、归档包、MITM CA…）
-//	skills/<name>/…   skill 目录
-//	manifest.json     最后写入：表结构、分片与行数、来源数据目录、顶层条目清单
-//
-// 恢复分两步：上传时只解包到 <data>/.restore-pending 并对照当前 schema 校验，
-// 然后请求重启；真正的替换在下次启动、任何组件打开数据之前由 ApplyPendingRestore
-// 完成——运行中的 Agent、流量代理和 SQLite 索引都还没碰数据目录，替换才安全。
-// 数据库在一个事务内整体替换，失败则保持原数据不动。
-
 const (
 	backupFormat        = 1
 	backupManifestName  = "manifest.json"
@@ -46,15 +32,11 @@ const (
 	backupDBDoneMarker  = ".db-restored"
 	backupRestoreIDFile = ".restore-id"
 	backupMaxFiles      = 20_000_000
-	backupTrafficIndex  = "traffic/_index" // live SQLite; exported via SnapshotIndex
+	backupTrafficIndex  = "traffic/_index"
 )
 
-// backupCopyChunkBytes bounds each streamed DB COPY tar entry so large tables
-// flush compressed bytes to the client without disk spooling or proxy timeouts.
 var backupCopyChunkBytes = 8 << 20
 
-// backupSkipped lists data-dir paths (slash form, relative) that hold transient
-// staging state rather than data. Top-level dot entries are skipped as well.
 var backupSkipped = map[string]bool{
 	"traffic/_delete_staging":  true,
 	"archives/tasks/.staging":  true,
@@ -79,13 +61,8 @@ type backupManifest struct {
 	Skills    []string           `json:"skills"`
 }
 
-// backupMu serializes export and restore staging: two concurrent restores
-// would race on the pending directory, and an export racing a restore upload
-// is never what the operator meant.
 var backupMu sync.Mutex
 
-// BackupRestoreResult is the outcome of the boot-time restore, reported to the
-// UI after the restart that applied it.
 type BackupRestoreResult struct {
 	ID      string    `json:"id,omitempty"`
 	Applied bool      `json:"applied"`
@@ -100,7 +77,6 @@ var (
 	bootRestore   *BackupRestoreResult
 )
 
-// SetBootRestoreResult is called once by main with ApplyPendingRestore's result.
 func SetBootRestoreResult(result *BackupRestoreResult) {
 	bootRestoreMu.Lock()
 	defer bootRestoreMu.Unlock()
@@ -113,33 +89,30 @@ func bootRestoreResult() *BackupRestoreResult {
 	return bootRestore
 }
 
-// GET /api/system/backup/status
 func (s *Server) backupStatus(w http.ResponseWriter, r *http.Request) {
 	_, err := os.Stat(filepath.Join(s.m.dir, backupPendingDir))
 	writeJSON(w, 200, map[string]any{"pending": err == nil, "last_restore": bootRestoreResult()})
 }
 
-// GET|HEAD /api/system/backup/export streams the backup package. Errors after
-// the first byte abort the connection so a partial file never looks complete.
 func (s *Server) backupExport(w http.ResponseWriter, r *http.Request) {
 	if s.pg(w) == nil {
 		return
 	}
 	if !backupMu.TryLock() {
 		w.Header().Set("X-Artex-Error-Code", "backup_busy")
-		writeProductError(w, 409, "backup_busy", "已有备份或恢复正在进行", nil)
+		writeProductError(w, 409, "backup_busy", "A backup or restore is already in progress", nil)
 		return
 	}
 	defer backupMu.Unlock()
 	active, err := s.m.pg.CountActiveTasks(r.Context())
 	if err != nil {
-		log.Printf("[backup] 检查运行中任务失败：%v", err)
-		writeProductError(w, 500, "data_unavailable", "检查运行中任务失败", nil)
+		log.Printf("[backup] failed to check running Tasks: %v", err)
+		writeProductError(w, 500, "data_unavailable", "Failed to check running Tasks", nil)
 		return
 	}
 	if active > 0 {
 		w.Header().Set("X-Artex-Error-Code", "backup_active_tasks")
-		writeProductError(w, 409, "backup_active_tasks", "存在未暂停的运行中或排队中任务，请先暂停或等待任务完成后再下载备份", map[string]any{"count": active})
+		writeProductError(w, 409, "backup_active_tasks", "Active or queued tasks are running. Pause them or wait for them to finish before downloading a backup.", map[string]any{"count": active})
 		return
 	}
 	name := "artex-backup-" + time.Now().Format("20060102-150405") + ".tar.zst"
@@ -152,10 +125,10 @@ func (s *Server) backupExport(w http.ResponseWriter, r *http.Request) {
 	}
 	started := time.Now()
 	if err := s.writeBackup(r.Context(), w); err != nil {
-		log.Printf("[backup] 导出失败：%v", err)
+		log.Printf("[backup] export failed: %v", err)
 		panic(http.ErrAbortHandler)
 	}
-	log.Printf("[backup] 已导出备份 %s（%s）", name, time.Since(started).Round(time.Millisecond))
+	log.Printf("[backup] exported Backup %s (%s)", name, time.Since(started).Round(time.Millisecond))
 }
 
 func (s *Server) writeBackup(ctx context.Context, out io.Writer) error {
@@ -213,7 +186,7 @@ func (s *Server) writeBackup(ctx context.Context, out io.Writer) error {
 		defer os.RemoveAll(spool)
 		snapshot = filepath.Join(spool, "index.sqlite")
 		if err := tr.SnapshotIndex(snapshot); err != nil {
-			return fmt.Errorf("快照流量索引: %w", err)
+			return fmt.Errorf("Snapshot Traffic index: %w", err)
 		}
 		if err := addBackupFile(tw, snapshot, "files/"+backupTrafficIndex+"/index.sqlite"); err != nil {
 			return err
@@ -351,14 +324,11 @@ func (w *copyChunkWriter) flushChunk() error {
 	return nil
 }
 
-// walkBackupTree visits root's descendants in lexical order with slash-form
-// relative paths. visit returns false to skip an entry (and its subtree).
-// Symlinks are skipped: the package format only carries files and directories.
 func walkBackupTree(root string, visit func(relative string, info fs.FileInfo) (bool, error)) error {
 	return filepath.WalkDir(root, func(current string, entry fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			if current != root && errors.Is(walkErr, fs.ErrNotExist) {
-				return nil // removed while walking (an agent cleaned up)
+				return nil
 			}
 			return walkErr
 		}
@@ -367,7 +337,7 @@ func walkBackupTree(root string, visit func(relative string, info fs.FileInfo) (
 			return err
 		}
 		if entry.Type()&fs.ModeSymlink != 0 {
-			log.Printf("[backup] 跳过符号链接：%s", current)
+			log.Printf("[backup] skipped symlink: %s", current)
 			return nil
 		}
 		info, err := entry.Info()
@@ -412,7 +382,7 @@ func addBackupEntry(tw *tar.Writer, path, name string, info fs.FileInfo) error {
 	}
 	input, err := os.Open(path)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil // removed between listing and opening
+		return nil
 	}
 	if err != nil {
 		return err
@@ -421,35 +391,32 @@ func addBackupEntry(tw *tar.Writer, path, name string, info fs.FileInfo) error {
 	if err := tw.WriteHeader(header); err != nil {
 		return err
 	}
-	// Exactly the stat'ed size: a file still being appended to is cut at that
-	// point instead of overflowing its tar entry.
 	if _, err := io.CopyN(tw, input, header.Size); err != nil {
-		return fmt.Errorf("读取 %s: %w", path, err)
+		return fmt.Errorf("read %s: %w", path, err)
 	}
 	return nil
 }
 
-// POST /api/system/backup/restore — body is the raw .tar.zst package.
 func (s *Server) backupRestore(w http.ResponseWriter, r *http.Request) {
 	if s.pg(w) == nil {
 		return
 	}
 	if _, running := updHub.snapshot(); running {
-		writeProductError(w, 409, "backup_update_running", "更新正在进行中，无法恢复备份", nil)
+		writeProductError(w, 409, "backup_update_running", "An update is in progress. The backup cannot be restored now.", nil)
 		return
 	}
 	if !backupMu.TryLock() {
-		writeProductError(w, 409, "backup_busy", "已有备份或恢复正在进行", nil)
+		writeProductError(w, 409, "backup_busy", "A backup or restore is already in progress", nil)
 		return
 	}
 	defer backupMu.Unlock()
 	manifest, restoreID, err := s.stageBackupUpload(r.Context(), r.Body)
 	if err != nil {
-		log.Printf("[backup] 恢复包校验失败：%v", err)
-		writeProductError(w, 400, "backup_invalid", "备份包无效："+err.Error(), map[string]any{"message": err.Error()})
+		log.Printf("[backup] Restore package verification failed: %v", err)
+		writeProductError(w, 400, "backup_invalid", "Invalid Backup package:"+err.Error(), map[string]any{"message": err.Error()})
 		return
 	}
-	log.Printf("[backup] 已接收备份（版本 %s，创建于 %s），即将重启以完成恢复", manifest.Version, manifest.CreatedAt.Format(time.RFC3339))
+	log.Printf("[backup] received Backup (version %s, created at %s); restarting to complete Restore", manifest.Version, manifest.CreatedAt.Format(time.RFC3339))
 	writeJSON(w, 202, map[string]any{"ok": true, "restore_id": restoreID, "version": manifest.Version, "created_at": manifest.CreatedAt})
 	go func() {
 		time.Sleep(500 * time.Millisecond)
@@ -477,7 +444,7 @@ func (s *Server) stageBackupUpload(ctx context.Context, body io.Reader) (*backup
 		}
 	}()
 	if err := extractTarZst(body, upload, backupMaxFiles); err != nil {
-		return nil, "", fmt.Errorf("解包失败: %w", err)
+		return nil, "", fmt.Errorf("Failed to unpack: %w", err)
 	}
 	manifest, err := readBackupManifest(upload)
 	if err != nil {
@@ -514,49 +481,46 @@ func (s *Server) stageBackupUpload(ctx context.Context, body io.Reader) (*backup
 	return manifest, restoreID, nil
 }
 
-// readBackupManifest loads and validates the manifest of an extracted package:
-// every name it lists must be a single local path element that actually exists,
-// so a crafted manifest cannot point the restore outside the package.
 func readBackupManifest(root string) (*backupManifest, error) {
 	raw, err := os.ReadFile(filepath.Join(root, backupManifestName))
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, errors.New("缺少 manifest.json（不是 ARTEX 备份包，或文件不完整）")
+		return nil, errors.New("Missing manifest.json (not an ARTEX Backup package, or file is incomplete)")
 	}
 	if err != nil {
 		return nil, err
 	}
 	var manifest backupManifest
 	if err := json.Unmarshal(raw, &manifest); err != nil {
-		return nil, fmt.Errorf("manifest.json 格式错误: %w", err)
+		return nil, fmt.Errorf("Invalid manifest.json format: %w", err)
 	}
 	if manifest.Format < 1 || manifest.Format > backupFormat {
-		return nil, fmt.Errorf("不支持的备份格式版本 %d（备份可能来自更新的 ARTEX 版本）", manifest.Format)
+		return nil, fmt.Errorf("Unsupported Backup format version %d (Backup may be from a newer ARTEX version)", manifest.Format)
 	}
 	if len(manifest.Tables) == 0 {
-		return nil, errors.New("备份中没有数据库表")
+		return nil, errors.New("No database tables in Backup")
 	}
 	for _, table := range manifest.Tables {
 		if !singleElement(table.Name) || len(table.Columns) == 0 {
-			return nil, fmt.Errorf("备份表名无效: %q", table.Name)
+			return nil, fmt.Errorf("Invalid Backup table name: %q", table.Name)
 		}
 		parts := max(table.Parts, 1)
 		if table.Parts < 0 || parts > backupMaxFiles {
-			return nil, fmt.Errorf("备份表 %s 分片数无效: %d", table.Name, table.Parts)
+			return nil, fmt.Errorf("Invalid shard count for Backup table %s: %d", table.Name, table.Parts)
 		}
 		for part := range parts {
 			if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(backupTableCopyPath(table.Name, part)))); err != nil {
-				return nil, fmt.Errorf("缺少表 %s 的数据", table.Name)
+				return nil, fmt.Errorf("Missing data for table %s", table.Name)
 			}
 		}
 	}
 	for _, name := range manifest.Entries {
 		if !singleElement(name) || strings.HasPrefix(name, ".") {
-			return nil, fmt.Errorf("备份条目名无效: %q", name)
+			return nil, fmt.Errorf("Invalid Backup entry name: %q", name)
 		}
 	}
 	for _, name := range manifest.Skills {
 		if !singleElement(name) || strings.HasPrefix(name, ".") {
-			return nil, fmt.Errorf("备份 skill 名无效: %q", name)
+			return nil, fmt.Errorf("Invalid Backup skill name: %q", name)
 		}
 	}
 	return &manifest, nil
@@ -566,15 +530,6 @@ func singleElement(name string) bool {
 	return name != "" && filepath.IsLocal(name) && !strings.ContainsAny(name, `/\`)
 }
 
-// ApplyPendingRestore installs a backup staged by the restore endpoint. main
-// calls it before anything opens the data directory or the database. It returns
-// nil when nothing was pending.
-//
-// Steps are resumable: the database transaction is marked done inside the
-// pending directory, and each top-level entry is moved aside and replaced one
-// rename at a time, so a crash at any point is finished by the next boot. A
-// database failure leaves current data untouched and parks the package in
-// .restore-failed for inspection.
 func ApplyPendingRestore(dataDir, skillDir string) (*BackupRestoreResult, error) {
 	if abs, err := filepath.Abs(dataDir); err == nil {
 		dataDir = abs
@@ -583,7 +538,7 @@ func ApplyPendingRestore(dataDir, skillDir string) (*BackupRestoreResult, error)
 	previous := filepath.Join(dataDir, backupPreviousDir)
 	if _, err := os.Stat(pending); err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
-			_ = os.RemoveAll(previous) // leftover of a restore that crashed during cleanup
+			_ = os.RemoveAll(previous)
 		}
 		cleanBackupUploads(dataDir)
 		return nil, nil
@@ -596,37 +551,35 @@ func ApplyPendingRestore(dataDir, skillDir string) (*BackupRestoreResult, error)
 	manifest, err := readBackupManifest(pending)
 	if err == nil {
 		result.Source, result.Created = manifest.Version, manifest.CreatedAt
-		log.Printf("[backup] 开始恢复备份（版本 %s，创建于 %s）", manifest.Version, manifest.CreatedAt.Format(time.RFC3339))
+		log.Printf("[backup] starting Backup Restore (version %s, created at %s)", manifest.Version, manifest.CreatedAt.Format(time.RFC3339))
 		err = restoreBackupDatabase(pending, dataDir, manifest)
 	}
 	if err != nil {
 		result.Error = err.Error()
-		log.Printf("[backup] 恢复失败，当前数据保持不变：%v", err)
+		log.Printf("[backup] Restore failed, current data unchanged: %v", err)
 		failed := filepath.Join(dataDir, backupFailedDir)
 		_ = os.RemoveAll(failed)
 		if renameErr := os.Rename(pending, failed); renameErr != nil {
-			log.Printf("[backup] 无法移走失败的恢复包，删除之：%v", renameErr)
+			log.Printf("[backup] failed to move aside failed Restore package, deleting it: %v", renameErr)
 			_ = os.RemoveAll(pending)
 		}
 		return result, nil
 	}
 	if err := installBackupFiles(pending, dataDir, skillDir, manifest); err != nil {
-		// The database is already replaced; do not start the engine on half-installed
-		// files. Returning an error makes main exit non-zero so the supervisor retries.
-		result.Error = "数据库已恢复，但文件替换失败（下次启动会继续）：" + err.Error()
+		result.Error = "Database restored, but file replacement failed (will continue on next startup):" + err.Error()
 		log.Printf("[backup] %s", result.Error)
 		return result, err
 	}
 	if err := os.RemoveAll(previous); err != nil {
-		log.Printf("[backup] 清理旧数据失败：%v", err)
+		log.Printf("[backup] failed to clean up old data: %v", err)
 	}
 	if err := os.RemoveAll(pending); err != nil {
-		result.Error = "恢复已完成，但清理暂存目录失败：" + err.Error()
+		result.Error = "Restore completed, but failed to clean up staging directory:" + err.Error()
 		log.Printf("[backup] %s", result.Error)
 		return result, err
 	}
 	result.Applied = true
-	log.Printf("[backup] 备份恢复完成")
+	log.Printf("[backup] Backup Restore completed")
 	return result, nil
 }
 
@@ -653,7 +606,6 @@ func restoreBackupDatabase(pending, dataDir string, manifest *backupManifest) er
 		return err
 	}
 	defer pg.Close()
-	// Created outside schema.sql; a fresh target database does not have them yet.
 	if err := pg.EnsureLLMRecordsTable(); err != nil {
 		return err
 	}
@@ -672,12 +624,10 @@ func restoreBackupDatabase(pending, dataDir string, manifest *backupManifest) er
 	if err := pg.RestoreTables(context.Background(), tables, move); err != nil {
 		return err
 	}
-	// A machine-specific interpreter path from the old host would break custom
-	// tools; dropping it lets startup re-detect the local one.
 	if value, ok, _ := pg.GetSetting(settingPythonInterp); ok && strings.TrimSpace(value) != "" {
 		if _, err := os.Stat(strings.TrimSpace(value)); err != nil {
 			if _, err := pg.Exec(`DELETE FROM settings WHERE key=$1`, settingPythonInterp); err != nil {
-				log.Printf("[backup] 清除失效的 python 解释器配置失败：%v", err)
+				log.Printf("[backup] failed to clear invalid python interpreter config: %v", err)
 			}
 		}
 	}
@@ -765,7 +715,7 @@ func installBackupFiles(pending, dataDir, skillDir string, manifest *backupManif
 	for _, name := range manifest.Entries {
 		source := filepath.Join(pending, "files", name)
 		if _, err := os.Lstat(source); errors.Is(err, fs.ErrNotExist) {
-			continue // already installed by an interrupted earlier boot
+			continue
 		} else if err != nil {
 			return err
 		}
@@ -785,8 +735,6 @@ func installBackupFiles(pending, dataDir, skillDir string, manifest *backupManif
 	if err := os.MkdirAll(skillDir, 0o755); err != nil {
 		return err
 	}
-	// Skills already present here are kept: built-in skills ship with this
-	// build and must not be downgraded by an older backup's copy.
 	for _, name := range manifest.Skills {
 		source := filepath.Join(pending, "skills", name)
 		destination := filepath.Join(skillDir, name)
@@ -798,7 +746,7 @@ func installBackupFiles(pending, dataDir, skillDir string, manifest *backupManif
 		}
 		if err := os.Rename(source, destination); err != nil {
 			if err := copyBackupTree(source, destination); err != nil {
-				return fmt.Errorf("安装 skill %s: %w", name, err)
+				return fmt.Errorf("Install skill %s: %w", name, err)
 			}
 		}
 	}
@@ -814,8 +762,6 @@ func moveAside(source, destination string) error {
 	return os.Rename(source, destination)
 }
 
-// copyBackupTree is the fallback when the skill directory sits on another
-// filesystem than the data directory (a Docker bind mount), where rename fails.
 func copyBackupTree(source, destination string) error {
 	temporary := destination + ".restore-tmp"
 	_ = os.RemoveAll(temporary)

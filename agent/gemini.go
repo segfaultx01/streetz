@@ -18,9 +18,6 @@ import (
 	"github.com/Autumn-27/norma/llm"
 )
 
-// FormatGemini selects the native Google Gemini generateContent REST API
-// (POST /{version}/models/{model}:streamGenerateContent?alt=sse and
-// POST /{version}/models/{model}:generateContent).
 const FormatGemini llm.Format = "gemini"
 
 const (
@@ -33,10 +30,6 @@ const (
 	geminiSigCacheMax           = 2048
 )
 
-// NormalizeGeminiBaseURL strips a pasted Gemini endpoint suffix
-// (/models/{model}:generateContent, /models/{model}:streamGenerateContent?alt=sse,
-// or /models) back to the API base URL. Empty stays empty so callers can decide
-// whether to apply defaultGeminiBaseURL.
 func NormalizeGeminiBaseURL(raw string) string {
 	s := strings.TrimSpace(raw)
 	if s == "" {
@@ -45,7 +38,6 @@ func NormalizeGeminiBaseURL(raw string) string {
 	if idx := strings.Index(s, "/models/"); idx >= 0 {
 		s = s[:idx]
 	} else {
-		// Strip query string when user pasted ".../models?pageSize=..." or ".../models?key=...".
 		noQuery := s
 		if q := strings.IndexByte(noQuery, '?'); q >= 0 {
 			noQuery = noQuery[:q]
@@ -58,9 +50,6 @@ func NormalizeGeminiBaseURL(raw string) string {
 	return strings.TrimRight(s, "/")
 }
 
-// GeminiBaseWithVersion normalizes raw, applies the official Google AI Studio
-// default when empty, and appends "/v1beta" when the URL has no explicit API
-// version segment (/v1, /v1beta, /v1alpha, /v1beta1).
 func GeminiBaseWithVersion(raw string) string {
 	base := NormalizeGeminiBaseURL(raw)
 	if base == "" {
@@ -105,9 +94,6 @@ func isGeminiV1(base string) bool {
 	return strings.EqualFold(seg, "v1")
 }
 
-// geminiProvider implements llm.Provider against the native Google Gemini
-// generateContent REST API, translating between norma's Anthropic-shaped
-// content-block model and Gemini's contents/parts/functionDeclarations format.
 type geminiProvider struct {
 	cfg     Config
 	client  *http.Client
@@ -175,8 +161,6 @@ func (p *geminiProvider) lookupSignature(callID string) string {
 	defer p.sigMu.Unlock()
 	return p.sigCache[callID]
 }
-
-// ---- wire request types ----
 
 type geminiReq struct {
 	SystemInstruction *geminiContent   `json:"systemInstruction,omitempty"`
@@ -279,9 +263,6 @@ func (p *geminiProvider) buildBody(req llm.CompletionRequest) ([]byte, error) {
 }
 
 func (p *geminiProvider) buildThinkingConfig(reqThinking string) *geminiThinkingConfig {
-	// Per-request "disabled" (compaction summary / intercept judge) suppresses
-	// thinking config so Gemini 2.0 (no thinkingConfig) and Gemini 2.5/3 Pro
-	// (rejects thinkingBudget=0) both succeed cleanly.
 	if reqThinking == "disabled" {
 		return nil
 	}
@@ -371,8 +352,6 @@ func (p *geminiProvider) wireCallID(id string) string {
 func (p *geminiProvider) toGeminiContents(rawMsgs []llm.Message) []geminiContent {
 	msgs := llm.MessagesForAPI(rawMsgs)
 
-	// Map tool_use ID -> tool Name so every functionResponse carries the exact
-	// matching function name required by Gemini.
 	toolNames := make(map[string]string)
 	for _, m := range msgs {
 		for _, b := range m.Content {
@@ -502,12 +481,6 @@ func marshalGeminiArgs(args map[string]any) string {
 	return string(b)
 }
 
-// ---- JSON Schema -> Gemini Schema sanitization ----
-
-// sanitizeGeminiTopSchema prepares a tool's InputSchema for Gemini's
-// FunctionDeclaration.parameters (OpenAPI 3.0 Schema subset). Tools with no
-// parameters return nil so the parameters field is omitted (Gemini rejects
-// OBJECT schemas with an empty properties map).
 func sanitizeGeminiTopSchema(schema map[string]any) map[string]any {
 	if len(schema) == 0 {
 		return nil
@@ -529,7 +502,6 @@ func sanitizeGeminiSchema(schema map[string]any) map[string]any {
 	if len(schema) == 0 {
 		return nil
 	}
-	// Collapse Pydantic/Zod-style nullable anyOf/oneOf: [{"type":"X"}, {"type":"null"}].
 	for _, unionKey := range []string{"anyOf", "oneOf"} {
 		if rawList, ok := schema[unionKey].([]any); ok && len(rawList) > 0 {
 			var nonNull []map[string]any
@@ -669,14 +641,12 @@ func sanitizeGeminiSchema(schema map[string]any) map[string]any {
 		out["items"] = map[string]any{"type": "string"}
 	}
 
-	// Preserve numeric/length bounds supported by Gemini Schema.
 	for _, k := range []string{"minimum", "maximum", "minItems", "maxItems", "minLength", "maxLength", "minProperties", "maxProperties"} {
 		if v, ok := schema[k]; ok {
 			out[k] = v
 		}
 	}
 
-	// Handle non-nullable anyOf / oneOf.
 	for _, unionKey := range []string{"anyOf", "oneOf"} {
 		if rawList, ok := schema[unionKey].([]any); ok && len(rawList) > 0 && out["type"] == nil {
 			cleaned := make([]any, 0, len(rawList))
@@ -727,8 +697,6 @@ func toStringSlice(v any) []string {
 	}
 	return nil
 }
-
-// ---- wire response types ----
 
 type geminiResp struct {
 	Candidates []struct {
@@ -784,8 +752,6 @@ func mapGeminiFinish(reason string, hasToolCall bool) string {
 func isGeminiEmptyRetryable(stopReason string) bool {
 	return stopReason == "end_turn" || stopReason == ""
 }
-
-// ---- HTTP + retry ----
 
 func (p *geminiProvider) doRequest(ctx context.Context, endpoint string, body []byte, accept string) (*http.Response, error) {
 	retries := geminiConnectRetries(p.cfg.Retry.ConnectAttempts)
@@ -849,12 +815,12 @@ func geminiEmptyRetries(n int) int {
 
 func isGeminiRetryableStatus(code int) bool {
 	switch code {
-	case http.StatusRequestTimeout, // 408
-		http.StatusTooManyRequests,     // 429
-		http.StatusInternalServerError, // 500
-		http.StatusBadGateway,          // 502
-		http.StatusServiceUnavailable,  // 503
-		http.StatusGatewayTimeout:      // 504
+	case http.StatusRequestTimeout,
+		http.StatusTooManyRequests,
+		http.StatusInternalServerError,
+		http.StatusBadGateway,
+		http.StatusServiceUnavailable,
+		http.StatusGatewayTimeout:
 		return true
 	}
 	return false
@@ -884,8 +850,6 @@ func geminiBackoffSleep(ctx context.Context, d time.Duration) bool {
 		return true
 	}
 }
-
-// ---- streaming ----
 
 func (p *geminiProvider) Stream(ctx context.Context, req llm.CompletionRequest) iter.Seq2[llm.StreamEvent, error] {
 	return func(yield func(llm.StreamEvent, error) bool) {
@@ -927,7 +891,7 @@ func (p *geminiProvider) Stream(ctx context.Context, req llm.CompletionRequest) 
 				}
 				var chunk geminiResp
 				if err := json.Unmarshal([]byte(data), &chunk); err != nil {
-					continue // tolerate keepalives
+					continue
 				}
 				if chunk.Error != nil && (chunk.Error.Message != "" || chunk.Error.Code != 0) {
 					streamErr = fmt.Errorf("gemini: %s", chunk.Error.Message)
@@ -1048,8 +1012,6 @@ func (p *geminiProvider) Stream(ctx context.Context, req llm.CompletionRequest) 
 	}
 }
 
-// ---- non-streaming ----
-
 func (p *geminiProvider) Complete(ctx context.Context, req llm.CompletionRequest) (llm.Message, string, llm.Usage, error) {
 	body, err := p.buildBody(req)
 	if err != nil {
@@ -1153,8 +1115,6 @@ func (p *geminiProvider) parseResponse(raw []byte) (llm.Message, string, llm.Usa
 	stop := mapGeminiFinish(cand.FinishReason, hasToolCall)
 	return llm.Message{Role: llm.RoleAssistant, Content: blocks}, stop, usage, nil
 }
-
-// ---- SSE scanner ----
 
 type geminiSSEScanner struct {
 	r *bufio.Reader

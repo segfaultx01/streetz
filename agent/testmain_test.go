@@ -9,9 +9,6 @@ import (
 	_ "github.com/jackc/pgx/v5/stdlib"
 )
 
-// TestMain acquires a PostgreSQL advisory lock (7337741002) for the entire
-// agent test suite so cross-package DELETE cleanup races with db/server
-// packages are avoided when running `go test ./...`.
 func TestMain(m *testing.M) {
 	dsn, _, err := db.DSN()
 	if err != nil {

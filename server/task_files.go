@@ -36,8 +36,6 @@ type taskFileListing struct {
 	Missing   bool            `json:"missing"`
 }
 
-// Reject nonportable paths as well as traversal, rather than silently cleaning
-// them. All actual filesystem access goes through os.Root, including traversal.
 func taskFilePath(raw string) (string, error) {
 	if raw == "" {
 		return ".", nil
@@ -59,8 +57,6 @@ func taskFileError(w http.ResponseWriter, err error) {
 	}
 }
 
-// Open the task root through its parent so a task-root symlink cannot escape
-// the workspace. Never hold a task operation lock while reading or streaming.
 func (s *Server) openTaskFiles(w http.ResponseWriter, r *http.Request) (*os.Root, *Task, string, bool) {
 	id := r.PathValue("id")
 	n, err := strconv.ParseInt(id, 10, 64)
@@ -183,8 +179,6 @@ func (s *Server) taskFilesList(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, out)
 }
 
-// A bounded min-heap retains the newest entries over the ENTIRE scan, with a
-// deterministic path tie-breaker. Counts and bytes always describe all files.
 type recentTaskFiles []taskFileEntry
 
 func newerTaskFile(a, b taskFileEntry) bool {
@@ -273,7 +267,6 @@ func (s *Server) taskFilesServe(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer root.Close()
-	// Inspect before opening to avoid blocking on FIFOs and other special files.
 	info, err := root.Stat(rel)
 	if err != nil {
 		taskFileError(w, err)
@@ -326,8 +319,6 @@ func (s *Server) taskFilesServe(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// Each directory gets a nested root; symlinks are skipped and every file is
-// opened through the root. Entries are copied directly into the ZIP stream.
 func writeTaskFilesZip(r *http.Request, zw *zip.Writer, root *os.Root, prefix string) error {
 	d, err := root.Open(".")
 	if err != nil {
@@ -354,8 +345,6 @@ func writeTaskFilesZip(r *http.Request, zw *zip.Writer, root *os.Root, prefix st
 				continue
 			}
 			name := path.Join(prefix, e.Name())
-			// ZIP names must remain relative and portable when extracted on
-			// Windows too, even if the producer ran on a Unix filesystem.
 			if _, err := taskFilePath(name); err != nil {
 				continue
 			}
@@ -436,7 +425,6 @@ func (s *Server) taskFilesArchive(w http.ResponseWriter, r *http.Request) {
 	}
 	zw := zip.NewWriter(w)
 	if err := writeTaskFilesZip(r, zw, sub, ""); err != nil {
-		// Never finalize a partial ZIP as a successful download.
 		panic(http.ErrAbortHandler)
 	}
 	if err := zw.Close(); err != nil {

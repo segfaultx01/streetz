@@ -10,8 +10,6 @@ import (
 	"github.com/Autumn-27/artex/db"
 )
 
-// Issue #141: saving a different pool profile must replace a running task's
-// pinned worker even when the slot name and pool size do not change.
 func TestWorkerPoolProfileHotReload(t *testing.T) {
 	for _, unavailable := range []bool{true, false} {
 		t.Run(fmt.Sprintf("old_profile_unavailable=%t", unavailable), func(t *testing.T) {
@@ -73,8 +71,6 @@ func TestWorkerPoolProfileHotReload(t *testing.T) {
 				},
 				taskAgents: map[string]*taskAgentBundle{task.ID: {pinnedWorkers: map[int64]*agent.Worker{}}},
 			}
-			// The unavailable fixture has no usable credentials and no cached
-			// provider; workerForTaskSlot must reject it without claiming work.
 			if !unavailable {
 				s.provByProfile[oldID] = &provEntry{prov: oldProvider, cfg: agent.Config{Model: "old-model"}}
 			}
@@ -117,7 +113,6 @@ func TestWorkerPoolProfileHotReload(t *testing.T) {
 					t.Fatalf("unavailable profile claimed intent: node=%+v err=%v", node, err)
 				}
 			}
-			// Same count, different profile. Repeated saves must be harmless.
 			for range 2 {
 				if err := m.SetWorkerPools([]WorkerPool{{ProfileID: newID, Workers: 1}}); err != nil {
 					t.Fatal(err)
@@ -152,7 +147,6 @@ func TestWorkerPoolProfileHotReload(t *testing.T) {
 			if actual, target := e.WorkerCounts(task); actual != 1 || target != 1 {
 				t.Fatalf("replacement loop counts=%d/%d, want 1/1", actual, target)
 			}
-			// StopTask must include the dynamically replaced slot in its wait.
 			e.StopTask(task.ID)
 			if e.Started(task.ID) {
 				t.Fatal("replacement survived StopTask")

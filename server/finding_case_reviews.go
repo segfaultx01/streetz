@@ -31,11 +31,11 @@ func (s *Server) isHistoricalFindingReview(conv int64) (bool, error) {
 
 func (s *Server) toolCompleteFindingCaseReview() actool.CoreTool {
 	decision := objSchema(map[string]any{
-		"finding_id":          idParam("所选独立漏洞记录 ID"),
+		"finding_id":          idParam("Selected standalone finding record ID"),
 		"verdict":             map[string]any{"type": "string", "enum": []string{"independent", "merged"}},
-		"reason":              strParam("判断理由，引用已证据化的共同点或不同代码路径；仅类型、标题或资产相同不足以证明共同根因"),
-		"root_cause_evidence": strParam("原始报告/证据中支持同一根因或不同根因的具体材料；无法确认同一根因时判 independent 并说明依据")}, "finding_id", "verdict", "reason", "root_cause_evidence")
-	return wrTool("complete_finding_case_review", "历史/自动合并整理结束前提交每条待判断记录的根因结论并验收：必须已读取全部记录；归并只需已在活动文件夹中，统一报告可稍后补齐。验收失败不能宣布完成。", objSchema(map[string]any{"summary": strParam("整理结果总结"), "decisions": map[string]any{"type": "array", "items": decision}}, "summary", "decisions"), func(ctx context.Context, raw json.RawMessage) (actool.Result, error) {
+		"reason":              strParam("Reasoning citing evidenced commonalities or distinct code paths; matching type, title, or asset alone is insufficient to prove a shared root cause"),
+		"root_cause_evidence": strParam("Specific material from the raw report/evidence supporting the same or different root cause; if a shared root cause cannot be confirmed, classify as independent and state the basis")}, "finding_id", "verdict", "reason", "root_cause_evidence")
+	return wrTool("complete_finding_case_review", "Submit root-cause conclusions for each pending record and pass acceptance before ending historical/auto-merge review: all records must have been read; merged items only need to be in an active folder, and the unified report can be completed later. Cannot declare completion if acceptance fails.", objSchema(map[string]any{"summary": strParam("Review summary"), "decisions": map[string]any{"type": "array", "items": decision}}, "summary", "decisions"), func(ctx context.Context, raw json.RawMessage) (actool.Result, error) {
 		var a findingReviewConclusion
 		if err := json.Unmarshal(raw, &a); err != nil {
 			return actool.Errorf(err.Error()), nil
@@ -44,13 +44,13 @@ func (s *Server) toolCompleteFindingCaseReview() actool.CoreTool {
 		if err := s.saveFindingReviewConclusion(ctx, conv, a); err != nil {
 			return actool.Errorf(err.Error()), nil
 		}
-		return actool.Text("历史整理验收通过；原始记录和报告保留，逐条根因判断已保存。"), nil
+		return actool.Text("Historical review acceptance passed; verbatim records and reports preserved, per-record root-cause judgments saved."), nil
 	})
 }
 
 func (s *Server) saveFindingReviewConclusion(ctx context.Context, conv int64, a findingReviewConclusion) error {
 	if conv <= 0 {
-		return errors.New("仅用于有上下文的历史整理会话")
+		return errors.New("Only for historical review sessions with context")
 	}
 	return s.m.pg.WithEvidenceTx(ctx, func(tx *sql.Tx) error {
 		var idsRaw, readsRaw json.RawMessage
@@ -59,7 +59,7 @@ func (s *Server) saveFindingReviewConclusion(ctx context.Context, conv int64, a 
 			return err
 		}
 		if state != "running" {
-			return errors.New("整理会话未运行，不能提交验收")
+			return errors.New("Review session is not running, cannot submit for acceptance")
 		}
 		var ids, reads []int64
 		if err := json.Unmarshal(idsRaw, &ids); err != nil {
@@ -75,20 +75,20 @@ func (s *Server) saveFindingReviewConclusion(ctx context.Context, conv int64, a 
 		decisions := map[int64]findingReviewDecision{}
 		for _, d := range a.Decisions {
 			if _, ok := decisions[d.FindingID]; ok {
-				return errors.New("重复的判断编号")
+				return errors.New("Duplicate judgment ID")
 			}
 			decisions[d.FindingID] = d
 		}
 		if strings.TrimSpace(a.Summary) == "" || len(ids) != len(decisions) {
-			return errors.New("须提供总结和覆盖全部所选记录的逐条判断")
+			return errors.New("Must provide a summary and per-record judgments covering all selected records")
 		}
 		for _, id := range ids {
 			d, ok := decisions[id]
 			if !ok || !read[id] {
-				return fmt.Errorf("请先 get_finding_record 读取并判断所选记录 #%d", id)
+				return fmt.Errorf("Please call get_finding_record first to read and judge selected record #%d", id)
 			}
 			if strings.TrimSpace(d.Reason) == "" || strings.TrimSpace(d.RootCauseEvidence) == "" {
-				return fmt.Errorf("记录 #%d 缺少判断理由或根因证据", id)
+				return fmt.Errorf("Record #%d is missing reasoning or root-cause evidence", id)
 			}
 			var cid sql.NullInt64
 			if err := tx.QueryRow(`SELECT m.case_id FROM findings f LEFT JOIN finding_case_members m ON m.finding_id=f.id WHERE f.id=$1`, id).Scan(&cid); err != nil {
@@ -97,14 +97,14 @@ func (s *Server) saveFindingReviewConclusion(ctx context.Context, conv int64, a 
 			switch d.Verdict {
 			case "merged":
 				if !cid.Valid {
-					return fmt.Errorf("记录 #%d 尚未归并", id)
+					return fmt.Errorf("Record #%d has not been merged yet", id)
 				}
 			case "independent":
 				if cid.Valid {
-					return fmt.Errorf("记录 #%d 已在文件夹中，不能声明为独立", id)
+					return fmt.Errorf("Record #%d is already in a folder and cannot be declared independent", id)
 				}
 			default:
-				return errors.New("无效判断类型")
+				return errors.New("Invalid judgment type")
 			}
 			if cid.Valid {
 				var active bool
@@ -112,7 +112,7 @@ func (s *Server) saveFindingReviewConclusion(ctx context.Context, conv int64, a 
 					return err
 				}
 				if !active {
-					return fmt.Errorf("文件夹 #%d 已关闭", cid.Int64)
+					return fmt.Errorf("Folder #%d is closed", cid.Int64)
 				}
 			}
 		}
@@ -135,17 +135,14 @@ func (s *Server) validateFindingReviewCompletion(conv int64) error {
 		return err
 	}
 	if len(a.Decisions) == 0 {
-		return errors.New("整理未通过验收：未提交 complete_finding_case_review 逐条根因判断；请查看执行记录")
+		return errors.New("Review failed acceptance: per-record root-cause judgments were not submitted via complete_finding_case_review; check execution logs")
 	}
-	// Recheck after the last model turn; concurrent evidence changes invalidate completion.
 	return s.saveFindingReviewConclusion(context.Background(), conv, a)
 }
 
-// Require substantive sections and balanced fenced blocks. This validates report
-// completeness, not the truth of a model's root-cause claim or a live exploit.
 func validateUnifiedFindingReport(report string) error {
-	aliases := [][]string{{"概述", "overview", "summary"}, {"影响", "impact"}, {"前置", "prerequisite", "precondition"}, {"复现", "reproduction", "reproduce"}, {"证据", "evidence"}, {"poc", "完整脚本", "验证脚本", "proof of concept"}, {"根因", "root cause"}, {"修复", "remediation", "recommendation", "fix"}}
-	names := []string{"概述", "影响", "前置条件", "复现步骤", "证据", "PoC", "根因分析", "修复建议"}
+	aliases := [][]string{{"Overview", "overview", "summary"}, {"Impact", "impact"}, {"Precondition", "prerequisite", "precondition"}, {"Reproduction", "reproduction", "reproduce"}, {"Evidence", "evidence"}, {"poc", "Full script", "Verification script", "proof of concept"}, {"Root cause", "root cause"}, {"Remediation", "remediation", "recommendation", "fix"}}
+	names := []string{"Overview", "Impact", "Preconditions", "Reproduction steps", "Evidence", "PoC", "Root cause analysis", "Remediation advice"}
 	found := make([]bool, len(aliases))
 	current := -1
 	hasContent := false
@@ -177,7 +174,6 @@ func validateUnifiedFindingReport(report string) error {
 			if len(heading) == len(t) || !strings.HasPrefix(heading, " ") {
 				continue
 			}
-			// Subheadings belong to the current section unless they start another required section.
 			next := -1
 			lower := strings.ToLower(heading)
 			for i, words := range aliases {
@@ -204,7 +200,7 @@ func validateUnifiedFindingReport(report string) error {
 	}
 	finish()
 	if fence != "" {
-		return errors.New("统一报告代码块未闭合，可能截断；请补全后再保存")
+		return errors.New("Unified report has an unclosed code block and may be truncated; complete it before saving")
 	}
 	missing := []string{}
 	for i, ok := range found {
@@ -213,7 +209,7 @@ func validateUnifiedFindingReport(report string) error {
 		}
 	}
 	if len(missing) > 0 {
-		return fmt.Errorf("统一报告缺少有内容的章节：%s；请补全后保存", strings.Join(missing, "、"))
+		return fmt.Errorf("Unified report is missing non-empty section(s): %s; complete them before saving", strings.Join(missing, ","))
 	}
 	return nil
 }

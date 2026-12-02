@@ -20,9 +20,6 @@ const (
 	defaultProxyReconnectInterval = 30
 )
 
-// isProxyFailure is used for LLM/planner errors, where the error has no trusted
-// indication that it came from the global target proxy. Keep this deliberately
-// narrow: generic EOF/reset/refused errors belong to the model_error retry path.
 func isProxyFailure(err error) bool {
 	if err == nil {
 		return false
@@ -36,10 +33,6 @@ func isProxyFailure(err error) bool {
 	return false
 }
 
-// isGlobalProxyDialFailure is only used by the MITM upstream callback. That
-// callback is on the actual configured global-proxy path; the saved proxy is
-// still probed before any task is paused, so a target-side RequestError cannot
-// pause tasks while the proxy itself remains healthy.
 func isGlobalProxyDialFailure(err error) bool {
 	if err == nil {
 		return false
@@ -164,9 +157,6 @@ func (s *Server) pauseProxyTask(taskID string, cause error) {
 		}
 		if t, ok := s.m.Task(taskID); ok {
 			t.updateLifecycle(func(st *taskLifecycleState) {
-				// A successful admission clears the prior round's counters. This
-				// transition starts a fresh round, so make that reset atomic with
-				// the persisted proxy pause and install a new generation.
 				st.ReconnectGeneration++
 				st.ReconnectAttempt = 0
 				st.ReconnectMax = max
@@ -181,9 +171,6 @@ func (s *Server) pauseProxyTask(taskID string, cause error) {
 		return
 	}
 	if !transitioned {
-		// A no-op means the task was already paused (possibly by a user,
-		// schedule, or an exhausted proxy attempt). Preserve its reason and
-		// reconnect state exactly as-is.
 		return
 	}
 	s.cancelTaskChat(taskID, agent.AbortChatPausedWithTask)
@@ -198,8 +185,6 @@ func (s *Server) handleProxyTrafficFailure(cause error) {
 	if !isGlobalProxyDialFailure(cause) || strings.TrimSpace(s.m.GlobalProxy()) == "" {
 		return
 	}
-	// Confirm the saved global proxy itself before pausing. MITM RequestError can
-	// also represent a target-side failure, and those must not pause a task.
 	if probe := probeEgress(context.Background(), s.m.GlobalProxy(), "", s.m.egressProbes(), 10*time.Second); probe.OK {
 		return
 	}
@@ -255,16 +240,10 @@ func (s *Server) runProxyReconnect(ctx context.Context) {
 
 func (s *Server) proxyReconnectTick() {
 	if strings.TrimSpace(s.m.GlobalProxy()) == "" {
-		// Clearing the runtime route is a successful direct transition. Reuse the
-		// generation gate so only eligible, non-exhausted proxy pauses resume.
 		s.proxyReconnectSuccess()
 		return
 	}
 	if s.m.proxyPool != nil && len(s.m.proxyPoolEntries()) > 0 {
-		// A pool tick may confirm the active route or switch to another available
-		// member. If it cannot confirm either, retain the original #106 per-task
-		// attempt/backoff/exhaustion loop (especially for a one-member legacy
-		// pool).
 		outcome := s.proxyPoolTick()
 		if outcome.confirmed || outcome.switched {
 			return
@@ -334,10 +313,6 @@ func (s *Server) proxyReconnectSuccessFor(taskID string, generation uint64, atte
 	}, nil)
 }
 
-// proxyReconnectSuccessWithHook is kept small and private so tests can
-// deterministically place a competing pause immediately after admission has
-// released concMu. Production callers use proxyReconnectSuccess without a
-// hook.
 func (s *Server) proxyReconnectSuccessWithHook(afterAdmission func()) {
 	s.proxyReconnectSuccessWithGuards(s.snapshotProxyReconnectGuards(false), afterAdmission)
 }
@@ -387,9 +362,6 @@ func (s *Server) proxyReconnectSuccessWithGuards(guards map[string]proxyReconnec
 			err = s.m.ClearPauseReason(t.ID)
 		}
 		if err != nil {
-			// Admission re-checks the persisted reason under concMu. A user pause,
-			// terminal transition, delete, or archive therefore cannot be revived;
-			// only keep probing if the proxy pause is still eligible.
 			st := t.lifecycleSnapshot()
 			if proxyReconnectGuardMatches(st, guard) && !isTerminalStatus(st.Status) {
 				t.updateLifecycle(func(v *taskLifecycleState) {
@@ -400,10 +372,6 @@ func (s *Server) proxyReconnectSuccessWithGuards(guards map[string]proxyReconnec
 			log.Printf("[proxy] resume task %s: %v", t.ID, err)
 			continue
 		}
-		// The non-queued path's startAdmittedTask already resumes the Engine
-		// while concMu is held. Do not Resume again after releasing the lock:
-		// a concurrent user/orchestrator pause could have installed a newer
-		// barrier in the meantime.
 		t.updateLifecycle(func(v *taskLifecycleState) {
 			if !proxyReconnectGuardMatches(*v, guard) {
 				return
@@ -436,7 +404,7 @@ func (s *Server) testTaskProxy(w http.ResponseWriter, r *http.Request) {
 		s.proxyReconnectSuccessWithGuards(guards, nil)
 	}
 	if !res.OK && res.Error == "" {
-		res.Error = "代理探测失败"
+		res.Error = "Proxy probe failed"
 	}
 	writeJSON(w, 200, map[string]any{"ok": res.OK, "error": res.Error, "task_id": t.ID})
 }

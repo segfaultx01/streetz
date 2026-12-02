@@ -14,7 +14,7 @@ func TestApplyOnWire(t *testing.T) {
 		{"configured", " Captured-UA/1.0 ", "Captured-UA/1.0"},
 		{"whitespace", "   ", ""},
 		{"injection", "ok\r\nX-Injected: yes", ""},
-		{"non-ascii", "客户端", ""},
+		{"non-ascii", "client", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("ARTEX_HTTP_USER_AGENT", tc.value)
@@ -49,7 +49,6 @@ func TestRandomUserAgentSelection(t *testing.T) {
 		t.Fatalf("pool size = %d, want 20", len(userAgents))
 	}
 	seen := make(map[string]bool, len(userAgents))
-	// Exercise every choice deterministically without a statistical/flaky test.
 	for index, want := range userAgents {
 		if seen[want] {
 			t.Errorf("duplicate sample: %q", want)

@@ -5,10 +5,6 @@ import (
 	"time"
 )
 
-// A profile's retry override must survive a full round trip through the real
-// column list — this is what catches a mis-ordered scan/insert after adding six
-// columns at once. Also pins the "empty api key on update keeps the row usable"
-// path, since that UPDATE has its own parameter numbering.
 func TestProfileRetryRoundTrip(t *testing.T) {
 	d, err := Open(testDSN(t))
 	if err != nil {
@@ -36,7 +32,6 @@ func TestProfileRetryRoundTrip(t *testing.T) {
 	if got.Retry != want {
 		t.Fatalf("retry=%+v, want %+v", got.Retry, want)
 	}
-	// Keyless update path (the UI sends no key when the user didn't retype it).
 	got.APIKey = ""
 	got.Retry.Stream = RetryRule{Attempts: 3, IntervalMS: 700}
 	if _, err := d.SaveProfile(got); err != nil {
@@ -52,7 +47,6 @@ func TestProfileRetryRoundTrip(t *testing.T) {
 	if after.Retry.Connect != want.Connect || after.Retry.Empty != want.Empty {
 		t.Fatalf("untouched rules changed: %+v", after.Retry)
 	}
-	// The listing query reads a different column list — it must agree.
 	profiles, err := d.ListProfiles()
 	if err != nil {
 		t.Fatal(err)
@@ -64,8 +58,6 @@ func TestProfileRetryRoundTrip(t *testing.T) {
 	}
 }
 
-// Out-of-range values are clamped on the way in, so the DB CHECK constraint is
-// never what the user hears about.
 func TestProfileRetryClampedOnSave(t *testing.T) {
 	d, err := Open(testDSN(t))
 	if err != nil {
@@ -90,8 +82,6 @@ func TestProfileRetryClampedOnSave(t *testing.T) {
 	}
 }
 
-// The global policy round-trips through settings, and an unset key reads back as
-// "everything on its built-in default".
 func TestLLMRetryPolicyRoundTrip(t *testing.T) {
 	d, err := Open(testDSN(t))
 	if err != nil {
@@ -127,7 +117,6 @@ func TestLLMRetryPolicyRoundTrip(t *testing.T) {
 		t.Fatalf("breaker interval=%v, want 90s", d)
 	}
 
-	// 越界值写进去也会被夹回区间，读出来是夹紧后的值。
 	if err := d.SetLLMRetryPolicy(LLMRetryPolicy{Stream: RetryRule{Attempts: 999, IntervalMS: 99_999_999}}); err != nil {
 		t.Fatal(err)
 	}
@@ -135,7 +124,6 @@ func TestLLMRetryPolicyRoundTrip(t *testing.T) {
 		t.Fatalf("stream=%+v, want the 20 / 1h caps", got)
 	}
 
-	// 键不存在 = 全默认。
 	if _, err := d.Exec(`DELETE FROM settings WHERE key=$1`, settingLLMRetryPolicy); err != nil {
 		t.Fatal(err)
 	}

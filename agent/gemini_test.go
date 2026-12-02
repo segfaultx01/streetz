@@ -96,7 +96,6 @@ func TestGeminiStreamThinkingToolCallsAndReplay(t *testing.T) {
 
 		w.Header().Set("content-type", "text/event-stream")
 		if turn == 1 {
-			// Turn 1: thought delta + functionCall carrying thoughtSignature (no wire id)
 			sse := strings.Join([]string{
 				`data: {"candidates":[{"content":{"role":"model","parts":[{"text":"checking host","thought":true}]}}],"usageMetadata":{"promptTokenCount":100,"candidatesTokenCount":0,"thoughtsTokenCount":12,"cachedContentTokenCount":40}}`,
 				``,
@@ -106,7 +105,6 @@ func TestGeminiStreamThinkingToolCallsAndReplay(t *testing.T) {
 			_, _ = io.WriteString(w, sse)
 			return
 		}
-		// Turn 2: final text reply
 		sse := strings.Join([]string{
 			`data: {"candidates":[{"content":{"role":"model","parts":[{"text":"uid=0(root)"}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":150,"candidatesTokenCount":5,"thoughtsTokenCount":0}}`,
 			``,
@@ -176,7 +174,6 @@ func TestGeminiStreamThinkingToolCallsAndReplay(t *testing.T) {
 		t.Fatalf("expected synthetic id, got %q", uses[0].ID)
 	}
 
-	// Verify turn 1 wire body: systemInstruction, sanitized tools, thinkingBudget for 2.5
 	var wire1 map[string]any
 	if err := json.Unmarshal([]byte(requests[0]), &wire1); err != nil {
 		t.Fatal(err)
@@ -210,9 +207,6 @@ func TestGeminiStreamThinkingToolCallsAndReplay(t *testing.T) {
 		t.Fatalf("zero-arg tool should omit parameters, got %v", noopDecl["parameters"])
 	}
 
-	// Turn 2: rebuild a fresh provider (simulating restart / transcript resume) and
-	// verify thoughtSignature is still replayed via BlockThinking.Signature and
-	// functionResponse carries the matched tool name "bash".
 	prov2, err := cfg.NewProvider()
 	if err != nil {
 		t.Fatalf("NewProvider 2: %v", err)
@@ -270,7 +264,6 @@ func TestGeminiCompleteAndThoughtSignatureCacheWithoutThoughtText(t *testing.T) 
 		turn++
 		w.Header().Set("content-type", "application/json")
 		if turn == 1 {
-			// Gemini 3 style: functionCall carries wire id + thoughtSignature, NO thought text part.
 			_, _ = io.WriteString(w, `{"candidates":[{"content":{"role":"model","parts":[{"functionCall":{"id":"fc_99","name":"lookup","args":{"k":"v"}},"thoughtSignature":"enc-sig-99"}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":50,"candidatesTokenCount":10}}`)
 			return
 		}
@@ -304,7 +297,7 @@ func TestGeminiCompleteAndThoughtSignatureCacheWithoutThoughtText(t *testing.T) 
 			msg1,
 			{Role: llm.RoleUser, Content: []llm.ContentBlock{llm.ToolResultText("fc_99", "err text", true)}},
 		},
-		Thinking: "disabled", // compaction / judge override must suppress thinkingConfig
+		Thinking: "disabled",
 	})
 	if err != nil {
 		t.Fatalf("Complete 2: %v", err)
@@ -337,7 +330,6 @@ func TestGeminiTestConnectionAndQuota429(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	// Non-streaming TestConnection
 	cfg := ConfigFrom("gemini", "gemini-2.5-flash", srv.URL, "AIza-test", "")
 	cfg.Stream = false
 	lat, reply, err := TestConnection(context.Background(), cfg)
@@ -348,7 +340,6 @@ func TestGeminiTestConnectionAndQuota429(t *testing.T) {
 		t.Fatalf("lat=%v reply=%q", lat, reply)
 	}
 
-	// Quota-exhausted 429 must be normalized to 402 and fail immediately without retries
 	quotaCfg := ConfigFrom("gemini", "gemini-2.5-pro", srv.URL, "AIza-test", "")
 	quotaCfg.Retry.ConnectInterval = time.Millisecond
 	prov, err := quotaCfg.NewProvider()

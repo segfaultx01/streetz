@@ -388,7 +388,7 @@ func TestDetachedIntentPinnedOwnerUsesPinnedResolver(t *testing.T) {
 		return nil, nil
 	})
 	err = e.runDetachedIntent(context.Background(), task, intentID, "request", "human", "agent")
-	if err == nil || !strings.Contains(err.Error(), "LLM 配置 #12 不可用") {
+	if err == nil || !strings.Contains(err.Error(), "LLM config #12 is unavailable") {
 		t.Fatalf("runDetachedIntent err=%v", err)
 	}
 	if pinnedCalls.Load() != 1 || snapshotCalls.Load() != 0 {
@@ -432,7 +432,6 @@ func TestWorkerSettingsDirectSettersNotifyAfterPersistence(t *testing.T) {
 	wantWorkers, wantPools := 0, 0
 	callback := func() {
 		notifications++
-		// Re-enter Manager APIs: callbacks must run after the write and outside mu.
 		if got := m.Workers(); got != wantWorkers {
 			t.Errorf("callback observed workers=%d, want %d", got, wantWorkers)
 		}

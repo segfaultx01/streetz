@@ -12,8 +12,6 @@ type shellConstant struct {
 	end   syntax.Pos
 }
 
-// Infer only single, literal assignments in the same straight-line shell scope.
-// Values cannot be borrowed before assignment or across possible mutation.
 func shellConstants(tree *syntax.File, straight map[*syntax.Stmt]bool) map[string]shellConstant {
 	constants := map[string]shellConstant{}
 	writes := map[string]int{}
@@ -119,7 +117,6 @@ func constantWordFields(word *syntax.Word, constants map[string]shellConstant) (
 				if !ok || value.end.After(word.Pos()) || p.Excl || p.Length || p.Width || p.Index != nil || p.Slice != nil || p.Repl != nil || p.Names != 0 || p.Exp != nil {
 					return false
 				}
-				// Field splitting is modeled, pathname expansion is deliberately not.
 				if !quoted && strings.ContainsAny(value.value, "*?[]") {
 					return false
 				}
@@ -144,7 +141,6 @@ func constantWordFields(word *syntax.Word, constants map[string]shellConstant) (
 }
 
 func exactShellWord(value string, pos syntax.Pos) *syntax.Word {
-	// Expanded fields must not be reparsed as shell syntax or unescaped again.
 	return &syntax.Word{Parts: []syntax.WordPart{&syntax.SglQuoted{Left: pos, Value: value}}}
 }
 

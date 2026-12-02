@@ -41,8 +41,6 @@ func TestDirectClientIgnoresEnvironmentProxy(t *testing.T) {
 	}
 }
 
-// Exercise real HTTP CONNECT routing for metadata, checksum and archive requests.
-// The proxy returns a sentinel error; none of these requests may fall back direct.
 func TestUpdateRequestsUseProxy(t *testing.T) {
 	var hosts []string
 	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -84,7 +82,7 @@ func TestClientRejectsUnsafeRedirect(t *testing.T) {
 		io.Copy(io.Discard, resp.Body)
 		resp.Body.Close()
 	}
-	if err == nil || !strings.Contains(err.Error(), "拒绝非 GitHub") {
+	if err == nil || !strings.Contains(err.Error(), "rejected non-GitHub") {
 		t.Fatalf("unsafe redirect accepted: %v", err)
 	}
 }

@@ -8,8 +8,6 @@ import (
 	"github.com/Autumn-27/artex/db"
 )
 
-// 没有任何配置时，解析结果必须是全零 —— 也就是 SDK 与 task_llm 各自的内置默认，
-// 与「重试可配」这个特性上线之前逐字节一致。
 func TestResolveRetryUnconfigured(t *testing.T) {
 	got := resolveRetry(db.RetryOverride{}, db.LLMRetryPolicy{})
 	if got != (agent.RetryConfig{}) {
@@ -24,7 +22,6 @@ func TestResolveRetryUnconfigured(t *testing.T) {
 	}
 }
 
-// The global policy applies to a profile that overrides nothing.
 func TestResolveRetryFromGlobal(t *testing.T) {
 	pol := db.LLMRetryPolicy{
 		Connect: db.RetryRule{Attempts: 5, IntervalMS: 2000},
@@ -51,8 +48,6 @@ func TestResolveRetryFromGlobal(t *testing.T) {
 	}
 }
 
-// A profile override wins field by field: the pinned count replaces the global
-// one, while the interval it left alone still comes from the global policy.
 func TestResolveRetryProfileOverridesPerField(t *testing.T) {
 	pol := db.LLMRetryPolicy{
 		Connect: db.RetryRule{Attempts: 5, IntervalMS: 2000},
@@ -71,8 +66,6 @@ func TestResolveRetryProfileOverridesPerField(t *testing.T) {
 	}
 }
 
-// -1 turns the same-provider layer off entirely (0 retries), rather than being
-// mistaken for "unset".
 func TestSameProviderRetryDisabled(t *testing.T) {
 	retries, _ := sameProviderRetryPolicy(agent.RetryConfig{StreamAttempts: -1})
 	if retries != 0 {
@@ -80,8 +73,6 @@ func TestSameProviderRetryDisabled(t *testing.T) {
 	}
 }
 
-// Values beyond the sane range are clamped on the way into the DB, so a hostile
-// or fat-fingered payload can't park a worker for a day.
 func TestRetryRuleClamp(t *testing.T) {
 	pol := db.LLMRetryPolicy{
 		Connect: db.RetryRule{Attempts: -50, IntervalMS: -1},

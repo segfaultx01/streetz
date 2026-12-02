@@ -7,8 +7,6 @@ import (
 	"strings"
 )
 
-// directTaskContextCTE is the current task plus exactly its explicitly related
-// source tasks. It is deliberately non-recursive.
 const directTaskContextCTE = `
 context_tasks AS (
   SELECT t.id AS task_id, t.exploration_id
@@ -21,8 +19,6 @@ context_tasks AS (
   WHERE relation.task_id=$1
 )`
 
-// taskAssetVisibilityCTE reads the policy on every query. Explicit source tasks
-// contribute their own assets, never their global-sharing setting.
 const taskAssetVisibilityCTE = `,
 visible_assets AS (
   SELECT a.id FROM assets a
@@ -74,14 +70,10 @@ tested AS (
   JOIN context_tasks ctx ON ctx.exploration_id=en.exploration_id
 )`
 
-// scopeTargetCTE applies the live visibility policy to DSL and ID reads.
-// An isolated task sees only its own and explicitly related tasks' assets.
 const scopeTargetCTE = directTaskContextCTE + taskAssetVisibilityCTE + `,
 target AS (SELECT id FROM visible_assets)
 `
 
-// ListTaskScopeWithSources returns the current task's scope followed by the
-// scopes of its direct source tasks. TaskScope.TaskID preserves provenance.
 func (s *AssetStore) ListTaskScopeWithSources(taskID int64) ([]TaskScope, error) {
 	rows, err := s.db.Query(`WITH `+directTaskContextCTE+`
 SELECT ts.id, ts.task_id, ts.kind, COALESCE(ts.company_id,0), COALESCE(c.name,''), COALESCE(ts.domain,''),
@@ -109,9 +101,6 @@ ORDER BY CASE WHEN ts.task_id=$1 THEN 0 ELSE 1 END, ts.id`, taskID)
 	return out, rows.Err()
 }
 
-// TaskCoverageWithSources computes one coverage view over the union of the
-// current task and its direct sources: source scopes and anchored assets extend
-// the denominator, while fact anchors count as tested. No row is copied.
 func (s *AssetStore) TaskCoverageWithSources(taskID int64) (*Coverage, error) {
 	cov := &Coverage{ByType: []CoverageByType{}}
 	_ = s.db.QueryRow(`WITH `+directTaskContextCTE+`
@@ -143,8 +132,6 @@ FROM target GROUP BY target.type ORDER BY target.type`, taskID)
 	return cov, nil
 }
 
-// ListUntestedAssetsWithSources is the direct-source-aware backlog query used
-// by inherited tasks. Source fact anchors remove assets from the backlog.
 func (s *AssetStore) ListUntestedAssetsWithSources(taskID int64, typ string, limit, offset int) ([]CoverageAsset, int, error) {
 	if limit <= 0 {
 		limit = 10
@@ -185,11 +172,6 @@ ORDER BY target.id LIMIT $`+limitPosition+` OFFSET $`+offsetPosition, pageArgs..
 	return out, total, rows.Err()
 }
 
-// HostsByTaskWithSources resolves exact HTTP host candidates from assets that
-// are attached to, anchored by, or in scope for the current task or a direct
-// source. Traffic remains global and is not copied. This read helper must not be
-// used for destructive task cleanup; HostsByTask intentionally retains that
-// narrower, task-owned behavior.
 func (s *AssetStore) HostsByTaskWithSources(taskID int64) ([]string, error) {
 	rows, err := s.db.Query(`WITH `+directTaskContextCTE+taskAssetVisibilityCTE+`,
 context_assets AS (
@@ -246,10 +228,6 @@ FROM assets a JOIN context_assets ctx ON ctx.id=a.id`, taskID)
 	if err := rows.Close(); err != nil {
 		return nil, err
 	}
-	// A task may be scoped to domains before the asset graph has materialized
-	// every matching subdomain/service row. Include the declared scope values so
-	// task HTTP history still sees the real recorded traffic. Root domains use a
-	// wildcard marker understood by traffic.Page and therefore include subdomains.
 	scopes, err := s.ListTaskScopeWithSources(taskID)
 	if err != nil {
 		return nil, err

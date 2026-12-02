@@ -141,7 +141,6 @@ func TestFindingCaseToolMigrationPreservesBindings(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			// A refresh retry must not replay a completed legacy binding migration.
 			if err := pg.SetSetting("finding_case_tools_v4_auto_merge", "false"); err != nil {
 				t.Fatal(err)
 			}
@@ -159,7 +158,7 @@ func TestFindingCaseToolMigrationPreservesBindings(t *testing.T) {
 func TestFindingCaseAPIPaginationAndTools(t *testing.T) {
 	s, task, ids := testCaseServer(t)
 	ctx := context.Background()
-	a := findingCaseRequest{TaskID: json.RawMessage(fmt.Sprint(task)), Title: "订单越权", Reason: "same check"}
+	a := findingCaseRequest{TaskID: json.RawMessage(fmt.Sprint(task)), Title: "Order IDOR", Reason: "same check"}
 	for _, id := range ids {
 		a.IDs = append(a.IDs, json.RawMessage(fmt.Sprint(id)))
 	}
@@ -217,12 +216,12 @@ func TestFindingCaseAPIPaginationAndTools(t *testing.T) {
 func TestFindingCaseConsolidatedExportPreservesScope(t *testing.T) {
 	s, task, ids := testCaseServer(t)
 	ctx := context.Background()
-	cid, err := s.m.pg.MergeFindingCase(ctx, task, ids, "订单越权", "same", "reporter")
+	cid, err := s.m.pg.MergeFindingCase(ctx, task, ids, "Order IDOR", "same", "reporter")
 	if err != nil {
 		t.Fatal(err)
 	}
 	c, _ := s.m.pg.GetFindingCase(cid)
-	if err := s.m.pg.UpdateFindingCaseReport(ctx, cid, c.Version, "订单越权", "complete report", "high", "verified"); err != nil {
+	if err := s.m.pg.UpdateFindingCaseReport(ctx, cid, c.Version, "Order IDOR", "complete report", "high", "verified"); err != nil {
 		t.Fatal(err)
 	}
 	fs, err := s.m.pg.ListFindingsForExport(db.FindingFilter{}, ids[:1])
@@ -248,7 +247,7 @@ func TestFindingCaseConsolidatedExportPreservesScope(t *testing.T) {
 		t.Fatal(err)
 	}
 	out, err = s.consolidateFindingCaseExport(expanded, plan, false)
-	if err != nil || !strings.Contains(out[0].Report, "已过期") || !strings.Contains(out[0].Evidence, "proof low") {
+	if err != nil || !strings.Contains(out[0].Report, "Expired") || !strings.Contains(out[0].Evidence, "proof low") {
 		t.Fatalf("pending export omitted evidence %+v %v", out, err)
 	}
 }
@@ -352,7 +351,6 @@ func TestFindingCaseGroupedTrafficExportAndInheritedAccess(t *testing.T) {
 	if err := s.m.pg.UpdateFindingCaseReport(ctx, cid, c.Version, "orders", "unified complete script", "high", "verified impact"); err != nil {
 		t.Fatal(err)
 	}
-	// A binding note is evidence too: changing it makes the aggregate report stale.
 	list, err := s.m.pg.GetFindingTraffic(ctx, f.ID)
 	if err != nil {
 		t.Fatal(err)
@@ -548,7 +546,6 @@ func TestSeedFindingCaseToolsRetiresSuggestToolAndPendingSuggestions(t *testing.
 
 func TestReviewFindingCasesAutoModeRequiresNoManualSelection(t *testing.T) {
 	s, task, ids := testCaseServer(t)
-	// Add a second task with only 1 finding; auto-merge must skip single-finding tasks.
 	singleTask, err := s.m.pg.CreateTask("single finding task", "goal", nil, 0, 0)
 	if err != nil {
 		t.Fatal(err)
@@ -564,7 +561,7 @@ func TestReviewFindingCasesAutoModeRequiresNoManualSelection(t *testing.T) {
 	if rep, err := s.m.pg.GetAgentByKey("reporter"); err != nil {
 		t.Fatal(err)
 	} else if rep == nil {
-		if _, err := s.m.pg.CreateAgent("reporter", "报告撰写", "test"); err != nil {
+		if _, err := s.m.pg.CreateAgent("reporter", "Report Writing", "test"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -572,14 +569,12 @@ func TestReviewFindingCasesAutoModeRequiresNoManualSelection(t *testing.T) {
 		strconv.FormatInt(task, 10):          {ID: strconv.FormatInt(task, 10), Description: "case server", Goal: "goal"},
 		strconv.FormatInt(singleTask.ID, 10): {ID: strconv.FormatInt(singleTask.ID, 10), Description: "single", Goal: "goal"},
 	}
-	// Without an LLM ref, reviewFindingCases must return 409 even in auto mode (not 400 "请选择1至200条").
 	req := httptest.NewRequest("POST", "/api/exploration/finding-case-review", strings.NewReader(`{}`))
 	w := httptest.NewRecorder()
 	s.reviewFindingCases(w, req)
 	if w.Code != 409 {
 		t.Fatalf("expected 409 (no LLM ref, bypassing manual selection check), got %d: %s", w.Code, w.Body.String())
 	}
-	// Invalid case_id still returns 400.
 	req = httptest.NewRequest("POST", "/api/exploration/finding-case-review", strings.NewReader(`{"case_id":"bad"}`))
 	w = httptest.NewRecorder()
 	s.reviewFindingCases(w, req)

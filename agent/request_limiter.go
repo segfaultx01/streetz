@@ -9,9 +9,6 @@ import (
 	"time"
 )
 
-// RequestLimiter counts HTTP attempts in rolling second/minute windows. Keep it
-// outside provider caches so rebuilding a provider does not reset its quota.
-// Its zero value is ready for use; limits are set by NewProviderWithLimiter.
 type RequestLimiter struct {
 	mu      sync.Mutex
 	windows [2]requestWindow
@@ -34,10 +31,8 @@ func (l *RequestLimiter) configure(perSecond, perMinute float64) error {
 			continue
 		}
 		period := [2]time.Duration{time.Second, time.Minute}[i]
-		// Whole HTTP attempts cannot exceed a fractional window capacity.
 		limit := math.Floor(rate)
 		if rate < 1 {
-			// Preserve fractional rates such as 0.5/s as one attempt per 2s.
 			d := math.Ceil(float64(period) / rate)
 			if d >= float64(math.MaxInt64) {
 				return fmt.Errorf("LLM request rate is too small")
@@ -56,9 +51,6 @@ func (l *RequestLimiter) configure(perSecond, perMinute float64) error {
 	return nil
 }
 
-// wait counts a request only when it may actually proceed. Waiters recheck both
-// windows under the same lock, so concurrency and cancellation cannot overbook
-// capacity. Requests in (now-period, now] count toward each rolling window.
 func (l *RequestLimiter) wait(ctx context.Context) error {
 	if l == nil {
 		return ctx.Err()
@@ -70,8 +62,6 @@ func (l *RequestLimiter) wait(ctx context.Context) error {
 			return err
 		}
 		now := time.Now()
-		// Retain at least a minute across limit changes, including while limits
-		// are disabled. Fractional rates may need a longer history.
 		retention := time.Minute
 		for _, w := range l.windows {
 			if w.period > retention {
@@ -79,8 +69,6 @@ func (l *RequestLimiter) wait(ctx context.Context) error {
 			}
 		}
 		first := 0
-		// Keep the last attempt even when older than retention: a subsequent
-		// switch to a fractional rate may need to space requests further apart.
 		for first+1 < len(l.sent) && !l.sent[first].After(now.Add(-retention)) {
 			first++
 		}
@@ -96,8 +84,6 @@ func (l *RequestLimiter) wait(ctx context.Context) error {
 			}
 			count := len(l.sent) - start
 			if float64(count) >= w.limit {
-				// If a limit was lowered, enough old requests must expire to
-				// leave room for this attempt, not just the oldest request.
 				d := l.sent[len(l.sent)-int(w.limit)].Add(w.period).Sub(now)
 				if d > delay {
 					delay = d

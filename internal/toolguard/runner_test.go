@@ -22,7 +22,6 @@ func TestMain(m *testing.M) {
 }
 
 func TestGuardChild(t *testing.T) {
-	// Use a fixed-size child workload, never a machine-wide stress test.
 	switch os.Getenv("ARTEX_TEST_GUARD_CHILD") {
 	case "memory":
 		b := make([]byte, 48<<20)
@@ -82,7 +81,6 @@ func TestWatchdogLimitsDescendantMemory(t *testing.T) {
 	cmd := exec.Command("bash", "-c", `"$1" -test.run='^TestGuardChild$' & wait`, "guard-test", os.Args[0])
 	cmd.Env = append(os.Environ(), "ARTEX_TEST_GUARD_CHILD=memory")
 	cfg := Config{MemoryLimitMB: 16, PollInterval: 30 * time.Millisecond}.withDefaults()
-	// Explicitly exercise the fallback even if this host has delegated cgroups.
 	res := run(ctx, cfg, cmd, nil, 0, nil)
 	if !res.MemoryKilled || res.KilledByCgroup || res.TimedOut || res.PeakMemoryBytes <= 16<<20 {
 		t.Fatalf("expected watchdog to terminate the process tree: %+v", res)

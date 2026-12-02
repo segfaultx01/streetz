@@ -7,7 +7,6 @@ import (
 	"time"
 )
 
-// InterceptContextEntry is a bounded, recorded session event, not model reasoning.
 type InterceptContextEntry struct {
 	Kind      string `json:"kind"`
 	Tool      string `json:"tool,omitempty"`
@@ -17,12 +16,10 @@ type InterceptContextEntry struct {
 	Truncated bool   `json:"truncated,omitempty"`
 }
 
-// InterceptAudit is captured at review time. It is deliberately excluded from
-// polling/list responses; old rows have no audit instead of reconstructed data.
 type InterceptAudit struct {
 	RunID            string                  `json:"run_id,omitempty"`
 	ToolUseID        string                  `json:"tool_use_id,omitempty"`
-	Correlation      string                  `json:"correlation"` // exact | ambiguous | unavailable
+	Correlation      string                  `json:"correlation"`
 	InputDigest      string                  `json:"input_digest"`
 	UserMessage      string                  `json:"user_message"`
 	UserTruncated    bool                    `json:"user_truncated,omitempty"`
@@ -72,18 +69,13 @@ func (d *DB) GetInterceptDetail(id int64) (*InterceptDetail, error) {
 	return &out, nil
 }
 
-// ResolveIntercept atomically settles a pending request. An optional source is
-// persisted with the final decision; the HTTP approval path passes "manual",
-// while timeout/cancellation callers leave the original rule/model source.
-// A timeout cannot overwrite a human decision and repeat decisions cannot
-// rewrite history.
 func (d *DB) ResolveIntercept(id int64, status, action, reason string, source ...string) (bool, error) {
 	decisionSource := ""
 	if len(source) > 0 {
 		decisionSource = source[0]
 	}
 	if decisionSource != "" && decisionSource != "manual" {
-		return false, fmt.Errorf("无效审批来源 %q", decisionSource)
+		return false, fmt.Errorf("Invalid approval source %q", decisionSource)
 	}
 	execution := "not_executed"
 	if action == "allow" {
@@ -108,8 +100,6 @@ func (d *DB) ResolveIntercept(id int64, status, action, reason string, source ..
 	return n == 1, err
 }
 
-// CompleteIntercept only updates the exact recorded call after it was allowed.
-// A blocked tool_result must never be presented as a failed execution.
 func (d *DB) CompleteIntercept(id int64, runID, toolUseID, status, output string, truncated bool) error {
 	patch, err := json.Marshal(map[string]any{
 		"execution_status": status, "output": output, "output_truncated": truncated,

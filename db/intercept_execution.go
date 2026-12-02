@@ -6,13 +6,11 @@ import (
 	"strconv"
 )
 
-var ErrInterceptTaskDeleted = errors.New("任务已被删除或归档")
-var ErrInterceptSessionDeleted = errors.New("对应会话或执行记录已被删除或不存在")
+var ErrInterceptTaskDeleted = errors.New("Task has been deleted or archived")
+var ErrInterceptSessionDeleted = errors.New("Associated session or execution record has been deleted or does not exist")
 
-var ErrInterceptExecutionUnavailable = errors.New("未找到可唯一关联的原始工具调用；记录可能已删除，或旧审批没有保存关联 ID")
+var ErrInterceptExecutionUnavailable = errors.New("No uniquely linkable original tool call found; the record may have been deleted, or the legacy approval did not save a correlation ID")
 
-// InterceptExecution is a navigation target read from original activity rows.
-// It is not model context and never falls back to matching command text.
 type InterceptExecution struct {
 	ConversationID *int64     `json:"conversation_id,omitempty"`
 	TaskID         *string    `json:"task_id,omitempty"`
@@ -52,7 +50,6 @@ func (d *DB) GetInterceptExecution(id int64) (*InterceptExecution, error) {
 	} else {
 		return nil, ErrInterceptExecutionUnavailable
 	}
-	// Three matches suffice to detect duplicate IDs without loading a transcript.
 	rows, err := d.Query(query+` AND tool_use_id=$2 AND kind IN ('tool_use','tool_result') ORDER BY id LIMIT 3`, scope, audit.ToolUseID)
 	if err != nil {
 		return nil, err

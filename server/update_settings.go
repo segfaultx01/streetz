@@ -27,11 +27,11 @@ func (s *Server) loadUpdateSettings() (updateSettings, error) {
 	cfg := updateSettings{}
 	raw, ok, err := s.m.pg.GetSetting(updateSettingsKey)
 	if err != nil {
-		return cfg, fmt.Errorf("读取更新网络设置失败: %w", err)
+		return cfg, fmt.Errorf("failed to read update network settings: %w", err)
 	}
 	if ok {
 		if err := json.Unmarshal([]byte(raw), &cfg); err != nil {
-			return cfg, fmt.Errorf("更新网络设置格式无效")
+			return cfg, fmt.Errorf("Invalid update network settings format")
 		}
 	}
 	if err := cfg.validate(); err != nil {
@@ -52,7 +52,7 @@ func (s *Server) getUpdateSettings(w http.ResponseWriter, r *http.Request) {
 func (s *Server) putUpdateSettings(w http.ResponseWriter, r *http.Request) {
 	var cfg updateSettings
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192)).Decode(&cfg); err != nil {
-		writeErr(w, 400, "更新网络设置格式无效")
+		writeErr(w, 400, "Invalid update network settings format")
 		return
 	}
 	if err := cfg.validate(); err != nil {
@@ -65,14 +65,12 @@ func (s *Server) putUpdateSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.m.pg.SetSettingContext(r.Context(), updateSettingsKey, string(raw)); err != nil {
-		writeErr(w, 500, "保存更新网络设置失败")
+		writeErr(w, 500, "Failed to save update network settings")
 		return
 	}
 	writeJSON(w, 200, cfg)
 }
 
-// Capture one effective proxy for both release discovery and all asset downloads.
-// A different proxy bypasses cached success/error results from the previous route.
 func (s *Server) updateClient() (*http.Client, string, error) {
 	cfg, err := s.loadUpdateSettings()
 	if err != nil {

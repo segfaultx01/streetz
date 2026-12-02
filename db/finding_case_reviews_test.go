@@ -117,7 +117,6 @@ func TestListFindingIDsByTaskAndCreateAutoReviews(t *testing.T) {
 		t.Fatalf("expected maxPerTask cap 2, got %d", len(capped[task.ID]))
 	}
 
-	// Reserve task as busy first; auto-merge across both tasks must skip busy task and enqueue idle other task.
 	busyRun, err := d.CreateFindingCaseReviews(t.Context(), map[int64][]int64{task.ID: ids[:2]})
 	if err != nil {
 		t.Fatal(err)
@@ -140,7 +139,6 @@ func TestListFindingIDsByTaskAndCreateAutoReviews(t *testing.T) {
 		t.Fatalf("unexpected auto reservations: runs=%+v skipped=%d", runs, skipped)
 	}
 
-	// When all requested tasks are busy, ErrFindingCaseReviewBusy must be returned.
 	if _, _, err := d.CreateAutoFindingCaseReviews(t.Context(), map[int64][]int64{
 		task.ID:  ids,
 		other.ID: {f1, f2},

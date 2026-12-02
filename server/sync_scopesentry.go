@@ -13,22 +13,12 @@ import (
 	"github.com/Autumn-27/artex/mcphttp"
 )
 
-// 资产同步（ScopeSentry 数据源）。
-//
-// ScopeSentry 是一个 ASM 资产测绘平台，通过其 MCP 接口按【项目】/【任务】两个维度
-// 拉取子域名、Web 应用、服务等资产，映射为 ARTEX 的公司 + 资产模型。数据源本身是
-// 一个名为 "ScopeSentry" 的 http 传输 MCP 行（url + X-API-Key 头保存在 mcp_servers）。
-//
-// 与 agent 工具层不同，这里用 mcphttp.Client.Call 直接调用 MCP 工具、拿原始 JSON，
-// 不触发 AskUser 权限弹窗（后台批量同步）。
-
 const (
 	scopeSentryMCPName = "ScopeSentry"
-	syncMaxPerType     = 5000 // 单目标单类型的入库保护上限
+	syncMaxPerType     = 5000
 	syncDefaultPage    = 100
 )
 
-// findMCPByName returns the MCP server row with the given name, or nil.
 func (s *Server) findMCPByName(name string) (*db.MCPServer, error) {
 	all, err := s.m.pg.ListMCP()
 	if err != nil {
@@ -42,24 +32,20 @@ func (s *Server) findMCPByName(name string) (*db.MCPServer, error) {
 	return nil, nil
 }
 
-// scopeSentryClient dials the configured ScopeSentry MCP (http transport). The env
-// map doubles as HTTP headers (X-API-Key). Callers must Close the client.
 func (s *Server) scopeSentryClient(ctx context.Context) (*mcphttp.Client, error) {
 	m, err := s.findMCPByName(scopeSentryMCPName)
 	if err != nil {
 		return nil, err
 	}
 	if m == nil {
-		return nil, fmt.Errorf("数据源 %s 不存在，请先创建", scopeSentryMCPName)
+		return nil, fmt.Errorf("Data source %s does not exist; create it first", scopeSentryMCPName)
 	}
 	if m.URL == "" {
-		return nil, fmt.Errorf("数据源 %s 未配置 URL，请先配置", scopeSentryMCPName)
+		return nil, fmt.Errorf("Data source %s has no URL configured; configure it first", scopeSentryMCPName)
 	}
 	return mcphttp.New(ctx, m.Name, m.URL, jsonStrMap(m.Env), m.Insecure)
 }
 
-// envHasValue reports whether the env/header map has any non-empty value
-// (i.e. an API key / Authorization header was filled in).
 func envHasValue(raw json.RawMessage) bool {
 	for _, v := range jsonStrMap(raw) {
 		if strings.TrimSpace(v) != "" {
@@ -68,8 +54,6 @@ func envHasValue(raw json.RawMessage) bool {
 	}
 	return false
 }
-
-// ---------- GET /api/sync/scopesentry/status ----------
 
 func (s *Server) syncSSStatus(w http.ResponseWriter, r *http.Request) {
 	if s.pg(w) == nil {
@@ -98,7 +82,6 @@ func (s *Server) syncSSStatus(w http.ResponseWriter, r *http.Request) {
 	if m.Tools != nil {
 		resp["tools"] = m.Tools
 	}
-	// Light reachability probe only when it can actually connect.
 	if configured && m.Enabled {
 		ctx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
 		defer cancel()
@@ -112,9 +95,6 @@ func (s *Server) syncSSStatus(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, resp)
 }
 
-// ---------- POST /api/sync/scopesentry/datasource ----------
-// Creates the placeholder row if missing, and/or sets URL + API key and enables it.
-
 func (s *Server) syncSSDatasource(w http.ResponseWriter, r *http.Request) {
 	pg := s.pg(w)
 	if pg == nil {
@@ -124,7 +104,7 @@ func (s *Server) syncSSDatasource(w http.ResponseWriter, r *http.Request) {
 		URL    string `json:"url"`
 		APIKey string `json:"api_key"`
 	}
-	_ = decode(r, &body) // empty body = just create the placeholder
+	_ = decode(r, &body)
 	body.URL = strings.TrimSpace(body.URL)
 	body.APIKey = strings.TrimSpace(body.APIKey)
 
@@ -143,7 +123,6 @@ func (s *Server) syncSSDatasource(w http.ResponseWriter, r *http.Request) {
 		env, _ := json.Marshal(map[string]string{"X-API-Key": body.APIKey})
 		m.Env = env
 	}
-	// Enable only once it can actually be used.
 	m.Enabled = m.URL != "" && envHasValue(m.Env)
 
 	id, err := pg.SaveMCP(m)
@@ -152,7 +131,6 @@ func (s *Server) syncSSDatasource(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	m.ID = id
-	// Best-effort tool discovery so the status card shows tools right away.
 	if m.Enabled {
 		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 		_ = s.discoverAndCacheMCP(ctx, m)
@@ -160,8 +138,6 @@ func (s *Server) syncSSDatasource(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, 200, map[string]any{"id": id, "enabled": m.Enabled})
 }
-
-// ---------- GET /api/sync/scopesentry/projects ----------
 
 func (s *Server) syncSSProjects(w http.ResponseWriter, r *http.Request) {
 	if s.pg(w) == nil {
@@ -185,16 +161,15 @@ func (s *Server) syncSSProjects(w http.ResponseWriter, r *http.Request) {
 	}
 	text, err := cl.Call(ctx, "list_projects_data", args)
 	if err != nil {
-		writeErr(w, 502, "list_projects_data 失败: "+err.Error())
+		writeErr(w, 502, "list_projects_data failed: "+err.Error())
 		return
 	}
-	// {result:{All:[{id,name,logo,AssetCount,tag}], <tag>:[...]}, tag:{...}}
 	var env struct {
 		Result map[string]json.RawMessage `json:"result"`
 		Tag    map[string]int             `json:"tag"`
 	}
 	if err := json.Unmarshal([]byte(text), &env); err != nil {
-		writeErr(w, 502, "解析项目列表失败: "+err.Error())
+		writeErr(w, 502, "Failed to parse project list: "+err.Error())
 		return
 	}
 	projects := json.RawMessage("[]")
@@ -203,8 +178,6 @@ func (s *Server) syncSSProjects(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, 200, map[string]any{"projects": projects, "tag": env.Tag})
 }
-
-// ---------- GET /api/sync/scopesentry/tasks ----------
 
 func (s *Server) syncSSTasks(w http.ResponseWriter, r *http.Request) {
 	if s.pg(w) == nil {
@@ -228,14 +201,14 @@ func (s *Server) syncSSTasks(w http.ResponseWriter, r *http.Request) {
 	}
 	text, err := cl.Call(ctx, "list_tasks", args)
 	if err != nil {
-		writeErr(w, 502, "list_tasks 失败: "+err.Error())
+		writeErr(w, 502, "list_tasks failed: "+err.Error())
 		return
 	}
 	var env struct {
 		List json.RawMessage `json:"list"`
 	}
 	if err := json.Unmarshal([]byte(text), &env); err != nil {
-		writeErr(w, 502, "解析任务列表失败: "+err.Error())
+		writeErr(w, 502, "Failed to parse Task list: "+err.Error())
 		return
 	}
 	tasks := env.List
@@ -245,12 +218,10 @@ func (s *Server) syncSSTasks(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"tasks": tasks})
 }
 
-// ---------- POST /api/sync/scopesentry/sync ----------
-
 type ssSyncReq struct {
-	Dimension     string   `json:"dimension"`   // "project" | "task"
-	Targets       []string `json:"targets"`     // project ObjectIDs, or task names
-	AssetTypes    []string `json:"asset_types"` // subdomain | app | service
+	Dimension     string   `json:"dimension"`
+	Targets       []string `json:"targets"`
+	AssetTypes    []string `json:"asset_types"`
 	CreateCompany bool     `json:"create_company"`
 	PageSize      int      `json:"page_size"`
 }
@@ -271,11 +242,11 @@ func (s *Server) syncSSRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.Dimension != "project" && req.Dimension != "task" {
-		writeErr(w, 400, "dimension 必须是 project 或 task")
+		writeErr(w, 400, "dimension must be project or task")
 		return
 	}
 	if len(req.Targets) == 0 {
-		writeErr(w, 400, "targets 不能为空")
+		writeErr(w, 400, "targets cannot be empty")
 		return
 	}
 	if len(req.AssetTypes) == 0 {
@@ -308,11 +279,11 @@ func (s *Server) syncSSRun(w http.ResponseWriter, r *http.Request) {
 			if req.CreateCompany {
 				name, roots, perr := s.ssProjectMeta(ctx, cl, target)
 				if perr != nil {
-					warnings = append(warnings, fmt.Sprintf("项目 %s 详情获取失败: %v", target, perr))
+					warnings = append(warnings, fmt.Sprintf("Failed to fetch details for project %s: %v", target, perr))
 				} else if name != "" {
 					cid, cerr := cs.UpsertByName(name)
 					if cerr != nil {
-						warnings = append(warnings, fmt.Sprintf("公司 %s 创建失败: %v", name, cerr))
+						warnings = append(warnings, fmt.Sprintf("Failed to create Company %s: %v", name, cerr))
 					} else {
 						companies = append(companies, name)
 						madeCompany = true
@@ -329,16 +300,16 @@ func (s *Server) syncSSRun(w http.ResponseWriter, r *http.Request) {
 		for _, at := range req.AssetTypes {
 			ssType, ok := map[string]string{"subdomain": "subdomain", "service": "asset", "app": "app"}[at]
 			if !ok {
-				warnings = append(warnings, "未知资产类型，已跳过: "+at)
+				warnings = append(warnings, "Unknown Asset type, skipped: "+at)
 				continue
 			}
 			items, truncated, ferr := s.ssPageAll(ctx, cl, ssType, filter, pageSize)
 			if ferr != nil {
-				errs = append(errs, fmt.Sprintf("%s(%s) 拉取失败: %v", at, target, ferr))
+				errs = append(errs, fmt.Sprintf("Failed to fetch %s(%s): %v", at, target, ferr))
 				continue
 			}
 			if truncated {
-				warnings = append(warnings, fmt.Sprintf("%s(%s) 达到 %d 条上限，已截断", at, target, syncMaxPerType))
+				warnings = append(warnings, fmt.Sprintf("%s(%s) reached limit of %d items, truncated", at, target, syncMaxPerType))
 			}
 			for _, raw := range items {
 				if e := s.ssIngest(as, at, raw, synced); e != "" {
@@ -348,8 +319,6 @@ func (s *Server) syncSSRun(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// Rebuild company attribution so freshly-synced assets attach to their company
-	// (scope was written above; assets came after).
 	if madeCompany {
 		_ = cs.RecomputeAttribution()
 	}
@@ -362,8 +331,6 @@ func (s *Server) syncSSRun(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// ssProjectMeta fetches a project's display name and its target root domains
-// (get_project.target is a newline-separated list) for company + scope creation.
 func (s *Server) ssProjectMeta(ctx context.Context, cl *mcphttp.Client, projectID string) (name string, roots []string, err error) {
 	text, err := cl.Call(ctx, "get_project", map[string]any{"id": projectID})
 	if err != nil {
@@ -384,9 +351,6 @@ func (s *Server) ssProjectMeta(ctx context.Context, cl *mcphttp.Client, projectI
 	return p.Name, roots, nil
 }
 
-// ssPageAll pages through list_assets for one asset_type + filter until a short/empty
-// page or the protection cap. The {list:[...]} envelope has no total, so we stop when
-// a page returns fewer than pageSize items.
 func (s *Server) ssPageAll(ctx context.Context, cl *mcphttp.Client, ssType string, filter map[string]any, pageSize int) (items []json.RawMessage, truncated bool, err error) {
 	for page := 1; ; page++ {
 		args := map[string]any{"asset_type": ssType, "pageIndex": page, "pageSize": pageSize}
@@ -419,8 +383,6 @@ func (s *Server) ssPageAll(ctx context.Context, cl *mcphttp.Client, ssType strin
 	return items, truncated, nil
 }
 
-// ssIngest maps one ScopeSentry asset JSON to the ARTEX asset store and upserts it.
-// Returns a non-empty error string on failure. synced is incremented per kind.
 func (s *Server) ssIngest(as *db.AssetStore, assetType string, raw json.RawMessage, synced map[string]int) string {
 	switch assetType {
 	case "subdomain":
@@ -431,7 +393,7 @@ func (s *Server) ssIngest(as *db.AssetStore, assetType string, raw json.RawMessa
 			IP    []string `json:"ip"`
 		}
 		if err := json.Unmarshal(raw, &it); err != nil {
-			return "subdomain 解析失败: " + err.Error()
+			return "Failed to parse subdomain: " + err.Error()
 		}
 		if it.Host == "" {
 			return ""
@@ -455,7 +417,7 @@ func (s *Server) ssIngest(as *db.AssetStore, assetType string, raw json.RawMessa
 			ICP         string `json:"icp"`
 		}
 		if err := json.Unmarshal(raw, &it); err != nil {
-			return "app 解析失败: " + err.Error()
+			return "Failed to parse app: " + err.Error()
 		}
 		if it.Name == "" {
 			return ""
@@ -477,7 +439,7 @@ func (s *Server) ssIngest(as *db.AssetStore, assetType string, raw json.RawMessa
 			Icon     string   `json:"icon"`
 		}
 		if err := json.Unmarshal(raw, &it); err != nil {
-			return "service 解析失败: " + err.Error()
+			return "Failed to parse service: " + err.Error()
 		}
 		if it.Service == "http" || it.URL != "" {
 			if it.URL == "" {
@@ -502,7 +464,6 @@ func (s *Server) ssIngest(as *db.AssetStore, assetType string, raw json.RawMessa
 	return ""
 }
 
-// queryInt reads an int query param with a default fallback.
 func queryInt(r *http.Request, key string, def int) int {
 	if v := r.URL.Query().Get(key); v != "" {
 		if n, err := strconv.Atoi(v); err == nil && n > 0 {

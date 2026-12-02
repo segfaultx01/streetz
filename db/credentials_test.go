@@ -74,8 +74,6 @@ func TestCredentialSwitchDependencyAndLeases(t *testing.T) {
 	if duplicate, err := d.ClaimCredentialJob(t.Context(), false, task.ID); err != nil || duplicate != nil {
 		t.Fatal("ready record reprocessed")
 	}
-	// Binding can be added later without rerunning extraction. Stale lease writes
-	// must not overwrite the newly claimed run.
 	second, err := d.ClaimCredentialJob(t.Context(), true, task.ID)
 	if err != nil || second == nil {
 		t.Fatal("late binding not queued", err)

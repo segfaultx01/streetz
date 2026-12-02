@@ -26,8 +26,6 @@ func TestTaskQueuePreservesBootstrapAndFIFOPosition(t *testing.T) {
 		t.Fatalf("first enqueue: task=%+v err=%v", first, err)
 	}
 
-	// A follow-up/rerun can try to admit an already queued task as resume. The
-	// original bootstrap mode and FIFO timestamp must remain authoritative.
 	time.Sleep(time.Millisecond)
 	if err := d.Enqueue(task.ID, "resume"); err != nil {
 		t.Fatal(err)
@@ -43,8 +41,6 @@ func TestTaskQueuePreservesBootstrapAndFIFOPosition(t *testing.T) {
 		t.Fatalf("repeated enqueue moved FIFO position: first=%v second=%v", first.QueuedAt, second.QueuedAt)
 	}
 
-	// Pausing a queued task removes it from the queue but keeps its required
-	// startup mode. A later requeue receives a new tail position.
 	if err := d.Dequeue(task.ID, false); err != nil {
 		t.Fatal(err)
 	}

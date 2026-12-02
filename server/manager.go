@@ -25,46 +25,39 @@ import (
 	actool "github.com/Autumn-27/norma/tool"
 )
 
-// Task is one engagement: a description + goal + its own exploration store,
-// sharing the process-wide asset store. ID is the PG task id as a string; ExpID
-// is the exploration the task owns.
 type Task struct {
-	ID                  string `json:"id"`
-	ExpID               int64  `json:"exploration_id"`
-	Remark              string `json:"remark"`
-	Name                string `json:"name"` // 可选任务名称;空=未命名
-	CategoryID          *int64 `json:"category_id,omitempty"`
-	CategoryName        string `json:"category_name,omitempty"`
-	PinnedAt            int64  `json:"pinned_at,omitempty"`
-	Description         string `json:"description"`
-	Goal                string `json:"goal"`
-	CreatedAt           int64  `json:"created_at"`
-	CompletedAt         int64  `json:"completed_at,omitempty"` // 进入终态的 unix 秒;0=未完成
-	Paused              bool   `json:"paused"`
-	PauseReason         string `json:"pause_reason,omitempty"`
-	ReconnectAttempt    int    `json:"-"`
-	ReconnectMax        int    `json:"-"`
-	ReconnectNextAt     int64  `json:"-"`
-	ReconnectExhausted  bool   `json:"-"`
-	ReconnectLastError  string `json:"-"`
-	ReconnectGeneration uint64 `json:"-"`
-	Queued              bool   `json:"queued"` // 因并发上限被挂起、等待空位自动启动;true=尚未开跑
-	// QueuedAt is an internal Unix-nanosecond ordering key. It is deliberately
-	// finer than CreatedAt so several tasks enqueued in the same second retain
-	// their real FIFO order.
-	QueuedAt           int64   `json:"queued_at,omitempty"`
-	QueueMode          string  `json:"queue_mode,omitempty"`
-	ParentRef          string  `json:"parent_ref,omitempty"`     // 父任务 id(编排 spawn 记录)
-	LLMProfileID       *int64  `json:"llm_profile_id,omitempty"` // 指定运行本任务 planner/worker 的 LLM 配置;nil=用全局激活配置
-	LLMProfileIDs      []int64 `json:"llm_profile_ids,omitempty"`
-	ActiveLLMProfileID *int64  `json:"active_llm_profile_id,omitempty"`
-	LLMChainRevision   int64   `json:"-"`
-	LLMFailoverState   string  `json:"llm_failover_state,omitempty"`
-	LLMFailoverReason  string  `json:"llm_failover_reason,omitempty"`
-	SourceTaskIDs      []int64 `json:"source_task_ids,omitempty"`
-	CompanyIDs         []int64 `json:"company_ids,omitempty"`
-	Status             string  `json:"status"` // persisted lifecycle status (done/failed/timeout 为终态；空/其它则由运行态推导)
-	// No-result options are immutable. Mutable checkpoint fields use lifecycleMu.
+	ID                   string                 `json:"id"`
+	ExpID                int64                  `json:"exploration_id"`
+	Remark               string                 `json:"remark"`
+	Name                 string                 `json:"name"`
+	CategoryID           *int64                 `json:"category_id,omitempty"`
+	CategoryName         string                 `json:"category_name,omitempty"`
+	PinnedAt             int64                  `json:"pinned_at,omitempty"`
+	Description          string                 `json:"description"`
+	Goal                 string                 `json:"goal"`
+	CreatedAt            int64                  `json:"created_at"`
+	CompletedAt          int64                  `json:"completed_at,omitempty"`
+	Paused               bool                   `json:"paused"`
+	PauseReason          string                 `json:"pause_reason,omitempty"`
+	ReconnectAttempt     int                    `json:"-"`
+	ReconnectMax         int                    `json:"-"`
+	ReconnectNextAt      int64                  `json:"-"`
+	ReconnectExhausted   bool                   `json:"-"`
+	ReconnectLastError   string                 `json:"-"`
+	ReconnectGeneration  uint64                 `json:"-"`
+	Queued               bool                   `json:"queued"`
+	QueuedAt             int64                  `json:"queued_at,omitempty"`
+	QueueMode            string                 `json:"queue_mode,omitempty"`
+	ParentRef            string                 `json:"parent_ref,omitempty"`
+	LLMProfileID         *int64                 `json:"llm_profile_id,omitempty"`
+	LLMProfileIDs        []int64                `json:"llm_profile_ids,omitempty"`
+	ActiveLLMProfileID   *int64                 `json:"active_llm_profile_id,omitempty"`
+	LLMChainRevision     int64                  `json:"-"`
+	LLMFailoverState     string                 `json:"llm_failover_state,omitempty"`
+	LLMFailoverReason    string                 `json:"llm_failover_reason,omitempty"`
+	SourceTaskIDs        []int64                `json:"source_task_ids,omitempty"`
+	CompanyIDs           []int64                `json:"company_ids,omitempty"`
+	Status               string                 `json:"status"`
 	NoResultSeconds      int                    `json:"no_result_seconds"`
 	NoResultMinFindings  int                    `json:"no_result_min_findings"`
 	NoResultMinSeverity  string                 `json:"no_result_min_severity"`
@@ -72,10 +65,10 @@ type Task struct {
 	NoResultCheckedAt    int64                  `json:"no_result_checked_at,omitempty"`
 	StopReason           string                 `json:"stop_reason"`
 	TimeoutSeconds       int                    `json:"timeout_seconds"`
-	PlanHeartbeatSeconds int                    `json:"plan_heartbeat_seconds"` // planner 心跳触发间隔(秒)
-	CoverageEnabled      bool                   `json:"coverage_enabled"`       // 资产覆盖度功能开关(创建时定,默认开)
+	PlanHeartbeatSeconds int                    `json:"plan_heartbeat_seconds"`
+	CoverageEnabled      bool                   `json:"coverage_enabled"`
 	ShareGlobalAssets    bool                   `json:"share_global_assets"`
-	WorkerCount          int                    `json:"worker_count"` // 本任务 Worker 数;0=用全局默认
+	WorkerCount          int                    `json:"worker_count"`
 	FirstRunAt           int64                  `json:"first_run_at,omitempty"`
 	DeadlineAt           int64                  `json:"deadline_at,omitempty"`
 	ActiveRunSeconds     int64                  `json:"active_run_seconds"`
@@ -86,17 +79,10 @@ type Task struct {
 	lifecycleMu          sync.RWMutex
 	llmMu                sync.RWMutex
 
-	// pendingTriggers accumulates the concrete changes (worker done / finding) that
-	// fired planning rounds since the last one consumed them. The debounce coalesces
-	// a burst into one round, so several may pile up before drainTriggers() clears them.
 	trigMu          sync.Mutex
 	pendingTriggers []agent.TriggerEvent
 }
 
-// taskLifecycleState is an internally consistent view of the mutable task
-// lifecycle and inherited-scope context. Callers must use lifecycleSnapshot and
-// updateLifecycle instead of reading or writing the corresponding Task fields
-// directly after the task has been published by Manager.
 type taskLifecycleState struct {
 	ShareGlobalAssets   bool
 	WorkerCount         int
@@ -249,8 +235,6 @@ func (t *Task) setLLMState(profileID, activeID *int64, profileIDs []int64, revis
 	return true
 }
 
-// DeleteTaskOptions controls cleanup of data stored outside the task's own
-// exploration graph. All options default to false for backward compatibility.
 type DeleteTaskOptions struct {
 	DeleteAssets     bool `json:"delete_assets"`
 	DeleteTraffic    bool `json:"delete_traffic"`
@@ -259,7 +243,6 @@ type DeleteTaskOptions struct {
 	DeleteLLMRecords bool `json:"delete_llm_records"`
 }
 
-// DeleteTaskResult makes destructive cleanup auditable to API callers.
 type DeleteTaskResult struct {
 	Deleted           string `json:"deleted"`
 	AssetsDeleted     int64  `json:"assets_deleted"`
@@ -271,51 +254,36 @@ type DeleteTaskResult struct {
 	CleanupWarning    string `json:"cleanup_warning,omitempty"`
 }
 
-// Manager owns the PostgreSQL data source (asset graph + every task's exploration
-// graph + config) and the in-memory set of task handles.
 type Manager struct {
 	dir         string
 	pg          *pgdb.DB
 	assets      *pgdb.AssetStore
-	traffic     *traffic.Traffic       // process-wide recording proxy (may be nil)
-	enrich      *enrich.Engine         // engine-side asset auto-completion (DNS/HTTP)
-	interceptor *intercept.Interceptor // user-configured tool-call interception rules
+	traffic     *traffic.Traffic
+	enrich      *enrich.Engine
+	interceptor *intercept.Interceptor
 
-	companyMu sync.Mutex // serializes task/company-scope commits with live handle registration
-	// taskStateMu preserves commit order between PostgreSQL lifecycle writes and
-	// their in-memory mirrors. lifecycleMu makes snapshots race-free, but without
-	// this outer write lock an older request could commit first and publish last.
+	companyMu           sync.Mutex
 	taskStateMu         sync.Mutex
-	controlMu           *sync.Mutex // Server's admission/task-control mutex, when attached.
+	controlMu           *sync.Mutex
 	mu                  sync.RWMutex
 	tasks               map[string]*Task
 	workerConfigChanged func()
 	active              string
-	trafficOn           bool // 流量捕获开关（默认关；settings.traffic_capture）
-	llmRecOn            bool // LLM 录制开关（默认关；settings.llm_record）
-	// 联网搜索开关与来源（默认关；settings.web_search_*）。brave-free 需要 braveKey；tavily 需要 tavilyKey。
-	// webSearchProxy 是独立出口代理(http/https/socks5)，与记录流量的 MITM 代理无关。
-	webSearchOn      bool
-	webSearchBackend string
-	braveKey         string
-	tavilyKey        string
-	webSearchProxy   string
-	// globalProxy is the egress proxy all target traffic routes through
-	// (http/https/socks5, optional user:pass). Empty = direct. When traffic
-	// capture is on it becomes the MITM's upstream; when capture is off it is
-	// injected into agent bash env / WebFetch directly. See ProxyAddr.
+	trafficOn           bool
+	llmRecOn            bool
+	webSearchOn         bool
+	webSearchBackend    string
+	braveKey            string
+	tavilyKey           string
+	webSearchProxy      string
 	globalProxy         string
 	proxyPool           *proxyPoolState
 	forwardProxy        *dynamicForwardProxy
 	proxyPoolConfigured atomic.Bool
 }
 
-// SetTaskControlMutex lets lifecycle operations that originate in Manager
-// participate in the Server's admission/task-control critical section.
 func (m *Manager) SetTaskControlMutex(mu *sync.Mutex) { m.controlMu = mu }
 
-// SetWorkerConfigChangedCallback installs the engine's live worker reconciler.
-// Successful worker-setting writes invoke it after releasing Manager locks.
 func (m *Manager) SetWorkerConfigChangedCallback(callback func()) {
 	m.mu.Lock()
 	m.workerConfigChanged = callback
@@ -331,7 +299,6 @@ func (m *Manager) notifyWorkerConfigChanged() {
 	}
 }
 
-// Settings keys the UI toggles at runtime.
 const (
 	settingTrafficCapture      = "traffic_capture"
 	settingBrowserScreenshot   = "browser_screenshot_enabled"
@@ -344,44 +311,25 @@ const (
 	settingTavilyKey           = "tavily_search_api_key"
 	settingDeepSeekSearchKey   = "deepseek_search_api_key"
 	settingWebSearchProxy      = "web_search_proxy"
-	// settingGlobalProxy is the global egress proxy for all target traffic
-	// (http/https/socks5). Empty = direct. Distinct from web_search_proxy (which
-	// only routes the search backend) and the per-profile LLM proxy.
-	settingGlobalProxy  = "global_proxy"
-	settingShowEgressIP = "show_egress_ip"
-	settingWorkers      = "workers"
-	settingWorkerPools  = "worker_pools"
-	settingLLMRecord    = "llm_record"
-	// LLM 轮询(故障转移)。默认关闭——开启后走「全局激活配置」的 agent 在当前配置
-	// 不可用(余额不足/key 失效/限流/服务异常)时自动切到下一个配置。
-	// settingLLMPoolBindFallback 仅在轮询开启时有意义:默认关闭,即 agent/任务显式
-	// 绑定了某个配置就只用它、失败即失败;开启后绑定的配置失败也会回落到轮询链。
+	settingGlobalProxy         = "global_proxy"
+	settingShowEgressIP        = "show_egress_ip"
+	settingWorkers             = "workers"
+	settingWorkerPools         = "worker_pools"
+	settingLLMRecord           = "llm_record"
 	settingLLMPoolOn           = "llm_pool_enabled"
 	settingLLMPoolBindFallback = "llm_pool_bind_fallback"
-	// 任务并发上限:开关 + 上限数。默认关闭;开启后默认上限 5(见 defaultConcurrencyLimit)。
-	settingConcurrencyOn    = "task_concurrency_enabled"
-	settingConcurrencyLimit = "task_concurrency_limit"
-	// 实验功能:noa 模型驱动上下文压缩(norma v0.4.0)。默认关闭——开启后平台接入的四类
-	// agent(planner/worker/主 agent/对话)由 noa 接管上下文压缩,取代内置 compaction。
-	// 每 run 读一次,切换只影响之后启动的 run。
-	settingNoaCompaction = "noa_compaction"
-	// defaultWebSearchBackend is used when web search is on but no backend was picked.
-	defaultWebSearchBackend = "ddgs"
-	// deepSeekWebSearchBackend calls DeepSeek's independent web-search API.
-	deepSeekWebSearchBackend = "deepseek"
-	// defaultWorkers is the concurrent work-agent count when the setting is unset.
-	defaultWorkers = 3
-	// defaultConcurrencyLimit is the simultaneous-running-task cap when the feature
-	// is enabled but no explicit limit was saved.
-	defaultConcurrencyLimit = 5
-	// Default states for core evidence/intelligence toggles when unset in DB.
+	settingConcurrencyOn       = "task_concurrency_enabled"
+	settingConcurrencyLimit    = "task_concurrency_limit"
+	settingNoaCompaction       = "noa_compaction"
+	defaultWebSearchBackend    = "ddgs"
+	deepSeekWebSearchBackend   = "deepseek"
+	defaultWorkers             = 3
+	defaultConcurrencyLimit    = 5
 	defaultBrowserScreenshot   = true
 	defaultScreenshotTimestamp = true
 	defaultAgentTrafficBinding = true
 )
 
-// WorkerPool binds a number of worker slots to one LLM profile. Profile IDs are
-// encoded as JSON strings to match the frontend LLMProfile API.
 type WorkerPool struct {
 	ProfileID int64 `json:"profile_id,string"`
 	Workers   int   `json:"workers"`
@@ -399,11 +347,11 @@ func (p *WorkerPool) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(raw.ProfileID, &id); err != nil {
 		var text string
 		if err := json.Unmarshal(raw.ProfileID, &text); err != nil {
-			return fmt.Errorf("profile_id 必须是整数或数字字符串")
+			return fmt.Errorf("profile_id must be an integer or numeric string")
 		}
 		parsed, err := strconv.ParseInt(strings.TrimSpace(text), 10, 64)
 		if err != nil {
-			return fmt.Errorf("profile_id 必须是整数或数字字符串")
+			return fmt.Errorf("profile_id must be an integer or numeric string")
 		}
 		id = parsed
 	}
@@ -411,15 +359,11 @@ func (p *WorkerPool) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// WorkerSlot is the concrete routing plan for one task run.
 type WorkerSlot struct {
 	Name      string
-	ProfileID int64 // zero means legacy task-router resolution
+	ProfileID int64
 }
 
-// ValidateWorkerPools validates pool shape without requiring a database. Pool
-// entries with duplicate profile IDs are rejected so each profile has one
-// unambiguous slot group in the saved order.
 func ValidateWorkerPools(pools []WorkerPool) error {
 	if len(pools) == 0 {
 		return nil
@@ -428,28 +372,26 @@ func ValidateWorkerPools(pools []WorkerPool) error {
 	total := 0
 	for _, pool := range pools {
 		if pool.ProfileID <= 0 {
-			return fmt.Errorf("worker_pools 中 profile_id 必须大于 0")
+			return fmt.Errorf("profile_id in worker_pools must be greater than 0")
 		}
 		if pool.Workers <= 0 {
-			return fmt.Errorf("worker_pools 中 workers 必须大于 0")
+			return fmt.Errorf("workers in worker_pools must be greater than 0")
 		}
 		if seen[pool.ProfileID] {
-			return fmt.Errorf("worker_pools 中 profile_id %d 重复", pool.ProfileID)
+			return fmt.Errorf("Duplicate profile_id %d in worker_pools", pool.ProfileID)
 		}
 		seen[pool.ProfileID] = true
 		if total > 50-pool.Workers {
-			return fmt.Errorf("worker_pools 的 Worker 总数必须在 1 到 50 之间")
+			return fmt.Errorf("Total Workers in worker_pools must be between 1 and 50")
 		}
 		total += pool.Workers
 	}
 	if total < 1 || total > 50 {
-		return fmt.Errorf("worker_pools 的 Worker 总数必须在 1 到 50 之间")
+		return fmt.Errorf("Total Workers in worker_pools must be between 1 and 50")
 	}
 	return nil
 }
 
-// ExpandWorkerSlots expands pools in their saved order; invalid or empty legacy
-// settings use the historical worker count (default 3).
 func ExpandWorkerSlots(pools []WorkerPool, legacy int) ([]WorkerSlot, error) {
 	if err := ValidateWorkerPools(pools); err != nil {
 		return nil, err
@@ -479,8 +421,6 @@ func ExpandWorkerSlots(pools []WorkerPool, legacy int) ([]WorkerSlot, error) {
 	return slots, nil
 }
 
-// ConcurrencyLimit returns whether the simultaneous-running-task cap is enabled and
-// its limit (default 5 when enabled but unset). limit is always >=1 when enabled.
 func (m *Manager) ConcurrencyLimit() (enabled bool, limit int) {
 	on, _, _ := m.pg.GetSetting(settingConcurrencyOn)
 	if strings.TrimSpace(on) != "true" {
@@ -495,7 +435,6 @@ func (m *Manager) ConcurrencyLimit() (enabled bool, limit int) {
 	return true, limit
 }
 
-// SetConcurrency persists the running-task concurrency cap. limit<1 is clamped to 1.
 func (m *Manager) SetConcurrency(enabled bool, limit int) error {
 	if limit < 1 {
 		limit = defaultConcurrencyLimit
@@ -506,8 +445,6 @@ func (m *Manager) SetConcurrency(enabled bool, limit int) error {
 	return m.pg.SetSetting(settingConcurrencyOn, strconv.FormatBool(enabled))
 }
 
-// Workers returns the configured concurrent work-agent count (default 3),
-// capped at the supported maximum even for settings saved by older versions.
 func (m *Manager) Workers() int {
 	v, ok, err := m.pg.GetSetting(settingWorkers)
 	if err != nil || !ok {
@@ -538,9 +475,6 @@ func (m *Manager) WorkerPools() []WorkerPool {
 	return pools
 }
 
-// SetWorkerPools validates profile references at save time and atomically
-// synchronizes the legacy workers setting with the pool total. An empty slice
-// restores legacy mode; an optional legacy count is used when clearing pools.
 func (m *Manager) SetWorkerPools(pools []WorkerPool, legacyWorkers ...int) error {
 	if pools == nil {
 		pools = []WorkerPool{}
@@ -555,7 +489,7 @@ func (m *Manager) SetWorkerPools(pools []WorkerPool, legacyWorkers ...int) error
 				return err
 			}
 			if profile == nil {
-				return fmt.Errorf("worker_pools 中 profile_id %d 不存在", pool.ProfileID)
+				return fmt.Errorf("profile_id %d in worker_pools does not exist", pool.ProfileID)
 			}
 			if profile.Format == "jev" {
 				return pgdb.ErrJevProfileJudgeOnly
@@ -574,7 +508,7 @@ func (m *Manager) SetWorkerPools(pools []WorkerPool, legacyWorkers ...int) error
 		}
 	} else if len(legacyWorkers) > 0 {
 		if legacyWorkers[0] <= 0 || legacyWorkers[0] > pgdb.MaxTaskWorkerCount {
-			return fmt.Errorf("workers 必须在 1 到 %d 之间", pgdb.MaxTaskWorkerCount)
+			return fmt.Errorf("workers must be between 1 and %d", pgdb.MaxTaskWorkerCount)
 		}
 		workerCount = legacyWorkers[0]
 	}
@@ -588,10 +522,9 @@ func (m *Manager) SetWorkerPools(pools []WorkerPool, legacyWorkers ...int) error
 	return nil
 }
 
-// SetWorkers persists the concurrent work-agent count and reconciles live tasks.
 func (m *Manager) SetWorkers(n int) error {
 	if n <= 0 || n > pgdb.MaxTaskWorkerCount {
-		return fmt.Errorf("workers 必须在 1 到 %d 之间", pgdb.MaxTaskWorkerCount)
+		return fmt.Errorf("workers must be between 1 and %d", pgdb.MaxTaskWorkerCount)
 	}
 	if err := m.pg.SetSetting(settingWorkers, strconv.Itoa(n)); err != nil {
 		return err
@@ -600,18 +533,9 @@ func (m *Manager) SetWorkers(n int) error {
 	return nil
 }
 
-// Enrich returns the asset auto-completion engine (may be nil if init failed).
 func (m *Manager) Enrich() *enrich.Engine { return m.enrich }
 
-// NewManager connects to PostgreSQL and, if proxyAddr is non-empty, starts the
-// traffic-recording proxy. PostgreSQL is required (it is the single data source).
 func NewManager(dir, proxyAddr string) (*Manager, error) {
-	// Resolve the data dir to an ABSOLUTE path up front. Every data path derives
-	// from it — notably the MITM CA cert, whose path is injected into worker shells
-	// (SSL_CERT_FILE/CURL_CA_BUNDLE) and read by WebFetch. A relative path (the
-	// default is "./data" under `go run`) only resolves when the current working
-	// directory happens to match, so curl/WebFetch in a different CWD fail to load
-	// the CA → TLS to the proxy breaks (curl 000 / EOF). Absolute makes it CWD-proof.
 	if abs, err := filepath.Abs(dir); err == nil {
 		dir = abs
 	}
@@ -622,14 +546,11 @@ func NewManager(dir, proxyAddr string) (*Manager, error) {
 	if err != nil {
 		return nil, err
 	}
-	log.Printf("[pg] 数据库配置来源: %s", source)
+	log.Printf("[pg] Database config source: %s", source)
 	pg, err := pgdb.Open(dsn)
 	if err != nil {
 		return nil, err
 	}
-	// A live segment cannot be trusted across a process restart: its end time
-	// could be deployment/crash downtime. Clear it before tasks are restored so
-	// the next engine admission starts a fresh segment at actual execution time.
 	if _, err := pg.ClearOpenTaskRunSegments(); err != nil {
 		_ = pg.Close()
 		return nil, fmt.Errorf("clear stale task run segments: %w", err)
@@ -647,8 +568,6 @@ func NewManager(dir, proxyAddr string) (*Manager, error) {
 	m := &Manager{dir: dir, pg: pg, assets: pg.Assets(), tasks: map[string]*Task{}, interceptor: intercept.New(pg)}
 	if fp, ferr := newDynamicForwardProxy(func() string { return m.GlobalProxy() }); ferr == nil {
 		m.forwardProxy = fp
-		// An empty runtime route means direct egress, even when the persisted
-		// pool still contains disabled or blank entries.
 		fp.direct = func() bool { return strings.TrimSpace(m.GlobalProxy()) == "" }
 	} else {
 		log.Printf("[proxy] local forwarder disabled: %v", ferr)
@@ -660,14 +579,12 @@ func NewManager(dir, proxyAddr string) (*Manager, error) {
 		} else {
 			err = tr.RecoverHostDeleteStages(func(_ int64, taskID int64) (bool, error) {
 				if taskID <= 0 {
-					return false, errors.New("归档流量暂存日志缺少任务 ID")
+					return false, errors.New("Archived traffic staging log is missing task ID")
 				}
 				task, taskErr := pg.GetTask(taskID)
 				if taskErr != nil {
 					return false, taskErr
 				}
-				// Archived/permanently deleted tasks are hidden from GetTask. A
-				// restored task is visible and needs the staged traffic put back.
 				return task == nil, nil
 			})
 			if err != nil {
@@ -686,12 +603,8 @@ func NewManager(dir, proxyAddr string) (*Manager, error) {
 			}()
 		}
 	}
-	// Asset auto-completion engine (§5): HTTP probes routed through the recording
-	// proxy (via m.ProxyAddr, which honors the traffic-capture toggle).
 	m.trafficOn = pg.GetBool(settingTrafficCapture, false)
-	// LLM 录制开关（默认关）。录制器每次调用时读取此标志。
 	m.llmRecOn = pg.GetBool(settingLLMRecord, false)
-	// Load persisted web-search config (default: off, ddgs).
 	m.webSearchOn = pg.GetBool(settingWebSearchOn, false)
 	if v, ok, _ := pg.GetSetting(settingWebSearchBackend); ok && v != "" {
 		m.webSearchBackend = v
@@ -707,35 +620,26 @@ func NewManager(dir, proxyAddr string) (*Manager, error) {
 	if v, ok, _ := pg.GetSetting(settingWebSearchProxy); ok {
 		m.webSearchProxy = v
 	}
-	// Global egress proxy (default: direct). When capture is on, feed it to the
-	// MITM as its upstream so recorded traffic exits through it; when capture is
-	// off, ProxyAddr hands it to agents directly (bash env / WebFetch).
 	if v, ok, _ := pg.GetSetting(settingGlobalProxy); ok {
 		m.globalProxy = strings.TrimSpace(v)
 	}
 	m.initProxyPool()
 	if m.traffic != nil {
 		if err := m.traffic.SetUpstreamProxy(m.globalProxy); err != nil {
-			log.Printf("[proxy] 全局代理 %q 无效，已忽略: %v", m.globalProxy, err)
+			log.Printf("[proxy] Global proxy %q is invalid, ignored: %v", m.globalProxy, err)
 		}
 	}
 	m.enrich = enrich.New(m.assets, m.ProxyAddr, 4)
-	// Reconcile the seeded browser MCP with the persisted capture state, so a
-	// restart with capture already on keeps Playwright routed through the proxy.
 	m.syncBrowserMCPProxy()
 	return m, nil
 }
 
-// TrafficEnabled reports whether traffic capture is on (default off). When off,
-// no proxy/traffic tools/prompt are injected into agents (nothing is recorded).
 func (m *Manager) TrafficEnabled() bool {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	return m.trafficOn
 }
 
-// SetTrafficEnabled persists and applies the traffic-capture toggle. Callers must
-// rebuild the agents (applyLLM) afterwards so the new proxy/tools/prompt take hold.
 func (m *Manager) SetTrafficEnabled(on bool) error {
 	if err := m.pg.SetBool(settingTrafficCapture, on); err != nil {
 		return err
@@ -743,25 +647,16 @@ func (m *Manager) SetTrafficEnabled(on bool) error {
 	m.mu.Lock()
 	m.trafficOn = on
 	m.mu.Unlock()
-	// Inject (on) or strip (off) the recording proxy + CA on the browser MCP so
-	// Playwright routes through the MITM. Must run after the flag flip above, since
-	// ProxyAddr/ProxyCACert honor it. putSettings rebuilds agents next (applyLLM),
-	// which re-spawns the MCP with the new args/env.
 	m.syncBrowserMCPProxy()
 	return nil
 }
 
-// LLMRecordEnabled reports whether LLM request/response recording is on
-// (默认关；settings.llm_record). The recorder consults this per call, so the
-// toggle takes effect immediately without rebuilding agents.
 func (m *Manager) LLMRecordEnabled() bool {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	return m.llmRecOn
 }
 
-// SetLLMRecordEnabled persists and applies the LLM-record toggle. Effective at
-// once — no applyLLM needed, since the recorder reads the flag on every call.
 func (m *Manager) SetLLMRecordEnabled(on bool) error {
 	if err := m.pg.SetBool(settingLLMRecord, on); err != nil {
 		return err
@@ -772,22 +667,14 @@ func (m *Manager) SetLLMRecordEnabled(on bool) error {
 	return nil
 }
 
-// NoaCompactionEnabled reports whether the experimental noa context-compression
-// mechanism is on (默认关；settings.noa_compaction). Read per agent run via the
-// injected resolver, so a toggle takes effect on the next run without rebuild.
 func (m *Manager) NoaCompactionEnabled() bool {
 	return m.pg.GetBool(settingNoaCompaction, false)
 }
 
-// SetNoaCompaction persists the noa toggle. Effective on the next agent run —
-// the resolver reads it per run, so no rebuild is needed.
 func (m *Manager) SetNoaCompaction(on bool) error {
 	return m.pg.SetBool(settingNoaCompaction, on)
 }
 
-// LLMPoolEnabled reports whether LLM failover ("轮询") is on (默认关；
-// settings.llm_pool_enabled). Read when the provider chain is built (applyLLM),
-// so a change requires a rebuild — putSettings does that.
 func (m *Manager) LLMPoolEnabled() bool {
 	if m.pg == nil {
 		return false
@@ -795,13 +682,8 @@ func (m *Manager) LLMPoolEnabled() bool {
 	return m.pg.GetBool(settingLLMPoolOn, false)
 }
 
-// SetLLMPoolEnabled persists the failover toggle. Callers rebuild agents
-// (applyLLM) afterwards so it takes effect.
 func (m *Manager) SetLLMPoolEnabled(on bool) error { return m.pg.SetBool(settingLLMPoolOn, on) }
 
-// LLMPoolBindFallback reports whether an agent/task that is BOUND to a specific
-// profile still falls back to the chain when that profile fails (默认关：绑定即
-// 独占，失败即失败). Only meaningful while LLMPoolEnabled.
 func (m *Manager) LLMPoolBindFallback() bool {
 	if m.pg == nil {
 		return false
@@ -809,15 +691,10 @@ func (m *Manager) LLMPoolBindFallback() bool {
 	return m.pg.GetBool(settingLLMPoolBindFallback, false)
 }
 
-// SetLLMPoolBindFallback persists the bound-profile fallback toggle. Callers
-// rebuild agents (applyLLM) afterwards.
 func (m *Manager) SetLLMPoolBindFallback(on bool) error {
 	return m.pg.SetBool(settingLLMPoolBindFallback, on)
 }
 
-// WebSearch returns the current web-search config: whether it is enabled, the
-// backend ("ddgs" | "brave-free" | "tavily"), the Brave API key, the Tavily API
-// key (each empty unless set), and the dedicated egress proxy (empty = direct).
 func (m *Manager) WebSearch() (on bool, backend, braveKey, tavilyKey, proxy string) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
@@ -828,9 +705,6 @@ func (m *Manager) WebSearch() (on bool, backend, braveKey, tavilyKey, proxy stri
 	return m.webSearchOn, backend, m.braveKey, m.tavilyKey, m.webSearchProxy
 }
 
-// WebSearchOpts returns the config as the agent-package struct the server pushes
-// into each agent. Disabled when off, or when a keyed backend is selected without
-// its key (so a half-configured backend never silently drops the tool at session build).
 func (m *Manager) WebSearchOpts() agent.WebSearchOpts {
 	on, backend, braveKey, tavilyKey, proxy := m.WebSearch()
 	if on && backend == "brave-free" && strings.TrimSpace(braveKey) == "" {
@@ -858,10 +732,6 @@ func (m *Manager) setDeepSeekSearchKey(key string) error {
 	return m.pg.SetSetting(settingDeepSeekSearchKey, strings.TrimSpace(key))
 }
 
-// SetWebSearch persists and applies the web-search settings. braveKey, tavilyKey, and
-// proxy are each left untouched when nil (so toggling the switch doesn't wipe a saved
-// key/proxy; pass a pointer to "" to clear). Callers must rebuild agents (applyLLM)
-// afterwards so the settings take effect.
 func (m *Manager) SetWebSearch(on bool, backend string, braveKey, tavilyKey, proxy *string) error {
 	backend = strings.TrimSpace(backend)
 	if backend == "" {
@@ -905,19 +775,12 @@ func (m *Manager) SetWebSearch(on bool, backend string, braveKey, tavilyKey, pro
 	return nil
 }
 
-// browserMCPName is the seeded Playwright MCP whose proxy args + CA env are kept
-// in sync with the traffic-capture toggle.
 const browserMCPName = "browser"
 
-// syncBrowserMCPProxy reconciles the seeded browser MCP's proxy args + CA env with
-// the current traffic-capture state: capture on → route Playwright through the
-// recording proxy (--proxy-server) and trust its MITM CA (NODE_EXTRA_CA_CERTS);
-// capture off → strip both. Idempotent, and a no-op if the user deleted/renamed the
-// MCP. Must be called WITHOUT m.mu held (ProxyAddr/ProxyCACert take the lock).
 func (m *Manager) syncBrowserMCPProxy() {
 	servers, err := m.pg.ListMCP()
 	if err != nil {
-		log.Printf("[mcp] browser 代理同步: 读取 MCP 列表失败: %v", err)
+		log.Printf("[mcp] browser proxy sync: failed to list MCP servers: %v", err)
 		return
 	}
 	var srv *pgdb.MCPServer
@@ -928,18 +791,16 @@ func (m *Manager) syncBrowserMCPProxy() {
 		}
 	}
 	if srv == nil {
-		return // user removed/renamed it — leave it alone
+		return
 	}
 
-	proxy := m.ProxyAddr()  // "" when capture off
-	cert := m.ProxyCACert() // "" when capture off
+	proxy := m.ProxyAddr()
+	cert := m.ProxyCACert()
 
 	screenshotOn := m.pg.GetBool(settingBrowserScreenshot, defaultBrowserScreenshot)
 	args := ensureBrowserMCPArgs(stripProxyArgs(decodeStrSlice(srv.Args)), screenshotOn)
 	env := decodeStrMap(srv.Env)
 	if screenshotOn {
-		// Keep the built-in browser MCP enabled when screenshots are active
-		// (including default-on after upgrade from an older DB where it was seeded disabled).
 		srv.Enabled = true
 	}
 	delete(env, "NODE_EXTRA_CA_CERTS")
@@ -952,24 +813,16 @@ func (m *Manager) syncBrowserMCPProxy() {
 	srv.Args = encodeJSON(args)
 	srv.Env = encodeJSON(env)
 	if _, err := m.pg.SaveMCP(srv); err != nil {
-		log.Printf("[mcp] browser 代理同步失败: %v", err)
+		log.Printf("[mcp] browser proxy sync failed: %v", err)
 		return
 	}
 	if proxy != "" {
-		log.Printf("[mcp] browser MCP 已挂捕获代理 %s (CA %s)", proxy, cert)
+		log.Printf("[mcp] browser MCP attached capture proxy %s (CA %s)", proxy, cert)
 	} else {
-		log.Printf("[mcp] browser MCP 已移除捕获代理配置")
+		log.Printf("[mcp] browser MCP removed capture proxy config")
 	}
 }
 
-// ensureBrowserMCPArgs keeps the built-in Playwright MCP runnable in the
-// application container. The production image intentionally runs the service
-// as root; Chromium refuses to start in that mode unless --no-sandbox is
-// passed. When report screenshots are enabled, use Playwright's isolated
-// profile mode as well: every MCP stdio client then gets an in-memory browser
-// context, so concurrent report writers cannot contend for the same persistent
-// profile lock. Keep this migration idempotent so an existing database is
-// repaired as soon as the browser MCP is reconciled (including after a restart).
 func ensureBrowserMCPArgs(args []string, screenshotEnabled bool) []string {
 	out := append([]string(nil), args...)
 	has := func(want string) bool {
@@ -981,9 +834,6 @@ func ensureBrowserMCPArgs(args []string, screenshotEnabled bool) []string {
 		return false
 	}
 	if !has("--browser") {
-		// @playwright/mcp defaults to channel="chrome" (/opt/google/chrome/chrome),
-		// which is absent in slim/arm64 containers. Explicitly select Playwright's
-		// bundled Chromium unless the user configured another browser.
 		out = append(out, "--browser", "chromium")
 	}
 	if !has("--headless") {
@@ -996,11 +846,6 @@ func ensureBrowserMCPArgs(args []string, screenshotEnabled bool) []string {
 		out = append(out, "--ignore-https-errors")
 	}
 	if screenshotEnabled && !has("--isolated") {
-		// Playwright rejects --isolated together with --user-data-dir. The
-		// screenshot opt-in deliberately favors independent per-run contexts,
-		// so discard a stale/custom persistent profile flag before enabling the
-		// isolated mode. This also prevents an old database row from reintroducing
-		// the shared-profile lock after an upgrade.
 		filtered := make([]string, 0, len(out)+1)
 		for i := 0; i < len(out); i++ {
 			arg := out[i]
@@ -1021,15 +866,12 @@ func ensureBrowserMCPArgs(args []string, screenshotEnabled bool) []string {
 	return out
 }
 
-// stripProxyArgs removes any --proxy-server/--proxy-bypass flags (both "--flag val"
-// and "--flag=val" forms) so they can be re-added cleanly from current state,
-// without mutating the input slice.
 func stripProxyArgs(args []string) []string {
 	out := make([]string, 0, len(args))
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		if a == "--proxy-server" || a == "--proxy-bypass" {
-			i++ // skip the following value too
+			i++
 			continue
 		}
 		if strings.HasPrefix(a, "--proxy-server=") || strings.HasPrefix(a, "--proxy-bypass=") {
@@ -1064,10 +906,6 @@ func encodeJSON(v any) json.RawMessage {
 	return b
 }
 
-// HostTools are runtime host-provided tools added to EVERY agent's base list (via
-// ToolAugment); the tools table then filters them per-agent binding. Currently the
-// traffic tools, gated by the global capture switch: empty when capture is off, so
-// no agent gets traffic_search/traffic_get regardless of binding.
 func (m *Manager) HostTools() []actool.CoreTool {
 	if m.traffic == nil || !m.TrafficEnabled() {
 		return nil
@@ -1079,14 +917,6 @@ func (m *Manager) Assets() *pgdb.AssetStore  { return m.assets }
 func (m *Manager) PG() *pgdb.DB              { return m.pg }
 func (m *Manager) Traffic() *traffic.Traffic { return m.traffic }
 
-// ProxyAddr returns the egress proxy address agents route target traffic through:
-//   - capture ON  → the recording MITM proxy (which itself exits via the global
-//     proxy when one is set); agents also get its CA (see ProxyCACert).
-//   - capture OFF → the global egress proxy directly (empty CA — real target
-//     certs), or "" when no global proxy is set (direct, no recording).
-//
-// So the global proxy takes effect in both modes: at the MITM's upstream when
-// capturing, in the agent's own bash env / WebFetch when not.
 func (m *Manager) ProxyAddr() string {
 	if m.traffic != nil && m.TrafficEnabled() {
 		return m.traffic.ProxyAddr()
@@ -1100,11 +930,6 @@ func (m *Manager) ProxyAddr() string {
 	return maskSecrets(global)
 }
 
-// ProxyCACert returns the CA cert path agents must trust to verify HTTPS through
-// the egress proxy. Non-empty ONLY when traffic capture is on (the MITM re-signs
-// certs): the global proxy used directly (capture off) is a plain forwarder that
-// preserves real target certs, so no custom CA is needed there. Its emptiness is
-// also the worker's "recording off" signal (see workerSystem).
 func (m *Manager) ProxyCACert() string {
 	if m.traffic == nil || !m.TrafficEnabled() {
 		return ""
@@ -1112,17 +937,12 @@ func (m *Manager) ProxyCACert() string {
 	return m.traffic.CACertPath()
 }
 
-// GlobalProxy returns the configured global egress proxy URL (empty = direct).
 func (m *Manager) GlobalProxy() string {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	return m.globalProxy
 }
 
-// SetGlobalProxy validates, persists and applies the global egress proxy
-// (http/https/socks5, optional user:pass; empty = direct). It updates the MITM's
-// upstream immediately; callers must rebuild agents (applyLLM) afterwards so the
-// capture-off path (bash env / WebFetch) picks up the change too.
 func (m *Manager) SetGlobalProxy(raw string) error {
 	raw = strings.TrimSpace(raw)
 	if raw != "" {
@@ -1148,8 +968,6 @@ func (m *Manager) SetGlobalProxy(raw string) error {
 		}
 		m.proxyPool.mu.Unlock()
 		if managed {
-			// The legacy field is a read-only echo once a pool exists. Pool API
-			// operations are the sole authority for health, enablement and switching.
 			return nil
 		}
 	}
@@ -1180,11 +998,8 @@ func (m *Manager) Close() error {
 	return m.pg.Close()
 }
 
-// isTerminalStatus reports whether a task status is terminal (done/failed/timeout).
-// Package-local shim over db.IsTerminal so all server files share one definition.
 func isTerminalStatus(status string) bool { return pgdb.IsTerminal(status) }
 
-// unixOrZero returns t's unix seconds, or 0 when the time is nil.
 func unixOrZero(t *time.Time) int64 {
 	if t == nil {
 		return 0
@@ -1225,8 +1040,6 @@ func taskFromPG(pt *pgdb.Task, store *pgdb.ExplorationStore, ic *intercept.Inter
 	}
 }
 
-// UpdateTaskMetadata changes task metadata, asset visibility, and worker policy
-// without interrupting any planner, main-agent, or worker call.
 func (m *Manager) UpdateTaskMetadata(taskID string, patch pgdb.TaskPatch) (*Task, error) {
 	m.taskStateMu.Lock()
 	defer m.taskStateMu.Unlock()
@@ -1254,8 +1067,6 @@ func (m *Manager) UpdateTaskMetadata(taskID string, patch pgdb.TaskPatch) (*Task
 	return task, nil
 }
 
-// CreateTask creates a task + its exploration and makes it active.
-// timeoutSeconds is the task-level wall-clock budget (0 = 不限时).
 func (m *Manager) CreateTask(description, goal string, llmProfileID *int64, timeoutSeconds, planHeartbeatSeconds int) (*Task, error) {
 	var ids []int64
 	if llmProfileID != nil {
@@ -1283,8 +1094,6 @@ func (m *Manager) CreateTaskWithOptions(description, goal string, opts pgdb.Task
 	return t, nil
 }
 
-// RenameTaskCategory persists a category name and refreshes every live task DTO
-// that references it. taskStateMu keeps this ordered with task reassignment.
 func (m *Manager) RenameTaskCategory(id int64, name string) (*pgdb.TaskCategory, error) {
 	m.taskStateMu.Lock()
 	defer m.taskStateMu.Unlock()
@@ -1304,7 +1113,6 @@ func (m *Manager) RenameTaskCategory(id int64, name string) (*pgdb.TaskCategory,
 	return category, nil
 }
 
-// DeleteTaskCategory moves all affected live tasks to the uncategorized bucket.
 func (m *Manager) DeleteTaskCategory(id int64) (bool, error) {
 	m.taskStateMu.Lock()
 	defer m.taskStateMu.Unlock()
@@ -1325,7 +1133,6 @@ func (m *Manager) DeleteTaskCategory(id int64) (bool, error) {
 	return true, nil
 }
 
-// SetTaskCategory updates one live task without interrupting its runtime.
 func (m *Manager) SetTaskCategory(taskID string, categoryID *int64) (*pgdb.TaskCategory, error) {
 	m.taskStateMu.Lock()
 	defer m.taskStateMu.Unlock()
@@ -1352,10 +1159,6 @@ func (m *Manager) SetTaskCategory(taskID string, categoryID *int64) (*pgdb.TaskC
 	return category, nil
 }
 
-// SetTasksCategory applies one category change to several tasks at once. The
-// database write and the in-memory refresh share taskStateMu, so a concurrent
-// single-task update cannot interleave and leave a live DTO stale. The returned
-// set holds the ids that were actually moved; callers report the rest as gone.
 func (m *Manager) SetTasksCategory(taskIDs []string, categoryID *int64) (map[string]bool, *pgdb.TaskCategory, error) {
 	m.taskStateMu.Lock()
 	defer m.taskStateMu.Unlock()
@@ -1395,10 +1198,6 @@ func (m *Manager) SetTasksCategory(taskIDs []string, categoryID *int64) (map[str
 	return updated, category, nil
 }
 
-// DeleteCompanyWithAssets keeps the database cascade and live task handles in
-// one manager-level critical section. This closes the gap where a task could
-// commit its company scope immediately before registration and miss the
-// post-delete in-memory sweep.
 func (m *Manager) DeleteCompanyWithAssets(id int64, deleteAssets bool) (int64, error) {
 	m.companyMu.Lock()
 	defer m.companyMu.Unlock()
@@ -1422,9 +1221,6 @@ func (m *Manager) DeleteCompanyWithAssets(id int64, deleteAssets bool) (int64, e
 	return assetsDeleted, nil
 }
 
-// ReplaceTaskLLMProfiles resets a task's ordered provider chain and mirrors the
-// committed state onto the live task handle. Terminal tasks are editable too —
-// their 主 Agent 对话 keeps running on the chain after the task finishes.
 func (m *Manager) ReplaceTaskLLMProfiles(id string, profileIDs []int64, activeProfileID int64) (int64, error) {
 	n, err := strconv.ParseInt(id, 10, 64)
 	if err != nil {
@@ -1442,10 +1238,6 @@ func (m *Manager) ReplaceTaskLLMProfiles(id string, profileIDs []int64, activePr
 		task.setLLMState(pt.LLMProfileID, pt.ActiveLLMProfileID, pt.LLMProfileIDs, pt.LLMChainRevision, pt.LLMFailoverState, pt.LLMFailoverReason)
 	}
 	m.mu.Unlock()
-	// 终态任务不重开额度阻塞意图:任务已经没有 worker 在跑,重开只会把它们从
-	// blocked 挪到 open——那里既没人执行,也不再满足「重跑意图」的可重跑条件,
-	// 反而变成死状态。终态任务想接着跑,走重跑意图/新增目标,那条路会把任务重新
-	// admit 回运行态。
 	if pgdb.IsTerminal(pt.Status) {
 		return 0, nil
 	}
@@ -1459,7 +1251,6 @@ func (m *Manager) ReplaceTaskLLMProfiles(id string, profileIDs []int64, activePr
 	return 0, nil
 }
 
-// LoadExisting rebuilds in-memory task handles from the PG task registry.
 func (m *Manager) LoadExisting() []*Task {
 	pts, err := m.pg.ListTasks()
 	if err != nil {
@@ -1495,7 +1286,6 @@ func (m *Manager) LoadExisting() []*Task {
 	return loaded
 }
 
-// SetTaskPaused persists a task's paused state.
 func (m *Manager) SetTaskPaused(id string, paused bool) error {
 	m.taskStateMu.Lock()
 	defer m.taskStateMu.Unlock()
@@ -1519,20 +1309,10 @@ func (m *Manager) SetTaskPaused(id string, paused bool) error {
 	return nil
 }
 
-// ApplyTaskAdmission atomically commits the lifecycle fields controlled by the
-// concurrency scheduler. Keeping status, paused and queue metadata in one UPDATE
-// prevents a failed resume from leaving a task half-revived (for example running
-// but still user-paused, or dequeued without an Engine start).
-//
-// preservePosition applies only when the row is already queued. A repeated
-// admission keeps its FIFO timestamp; a task that was explicitly paused and is
-// now re-queued receives a fresh tail position.
 func (m *Manager) ApplyTaskAdmission(id, expectedStatus, status string, queued bool, mode string, preservePosition bool) error {
 	return m.applyTaskAdmissionWithSchedule(id, expectedStatus, status, queued, mode, preservePosition, nil, false)
 }
 
-// Manual task control records its schedule override in the admission commit, so
-// failed resumes cannot bypass a calendar and FIFO promotion preserves it.
 func (m *Manager) applyTaskAdmission(id, expectedStatus, status string, queued bool, mode string, preservePosition bool, manualUntil *time.Time) error {
 	return m.applyTaskAdmissionWithSchedule(id, expectedStatus, status, queued, mode, preservePosition, manualUntil, false)
 }
@@ -1652,18 +1432,12 @@ func (m *Manager) applyTaskAdmissionWithSchedule(id, expectedStatus, status stri
 	return nil
 }
 
-// ApplyTaskPause atomically removes a task from the admission queue and records
-// the user pause. queue_mode is intentionally retained so resuming a never-run
-// bootstrap task still performs goal decomposition, but the next enqueue receives
-// a new queued_at timestamp and therefore moves to the FIFO tail.
 func (m *Manager) ApplyTaskPause(id string) error { return m.ApplyTaskPauseOrigin(id, false) }
 
 func (m *Manager) ApplyTaskPauseOrigin(id string, scheduled bool) error {
 	return m.ApplyTaskPauseOriginReason(id, map[bool]string{true: "paused_by_schedule", false: "paused_by_user"}[scheduled], scheduled)
 }
 
-// ApplyTaskPauseOriginReason persists a pause cause and keeps it on the live handle.
-// reason is a stable API value such as user, schedule, orchestrator, or proxy.
 func (m *Manager) ApplyTaskPauseOriginReason(id, reason string, scheduled bool) error {
 	m.taskStateMu.Lock()
 	defer m.taskStateMu.Unlock()
@@ -1711,18 +1485,11 @@ func (m *Manager) ApplyTaskPauseOriginReason(id, reason string, scheduled bool) 
 	return nil
 }
 
-// ApplyProxyPause atomically pauses a running task and marks it eligible for
-// reconnect auto-resume. Already-paused tasks retain their original reason.
 func (m *Manager) ApplyProxyPause(id string) error {
 	_, err := m.ApplyProxyPauseWithCallback(id, nil)
 	return err
 }
 
-// ApplyProxyPauseWithCallback is the locked proxy-pause transition. When the
-// task actually changes from running to paused, callback runs while the
-// Server's task-control mutex is still held, after the DB and live lifecycle
-// state have committed. This lets callers install the Engine barrier before a
-// concurrent user/orchestrator pause can observe the new paused state.
 func (m *Manager) ApplyProxyPauseWithCallback(id string, callback func()) (transitioned bool, err error) {
 	if m.controlMu != nil {
 		m.controlMu.Lock()
@@ -1767,7 +1534,6 @@ func (m *Manager) ApplyProxyPauseWithCallback(id string, callback func()) (trans
 	return true, nil
 }
 
-// ClearPauseReason removes auto-resume eligibility without changing lifecycle.
 func (m *Manager) ClearPauseReason(id string) error {
 	if _, err := m.pg.Exec(`UPDATE tasks SET pause_reason='' WHERE id=$1 AND pause_reason='paused_by_proxy'`, id); err != nil {
 		return err
@@ -1785,9 +1551,6 @@ func (m *Manager) ClearPauseReason(id string) error {
 	return nil
 }
 
-// ConvertProxyPauseToSchedule records that a calendar window ended while a
-// task was waiting for proxy recovery. It preserves the Engine pause barrier
-// and removes proxy auto-resume eligibility until the next window.
 func (m *Manager) ConvertProxyPauseToSchedule(id string) error {
 	m.taskStateMu.Lock()
 	defer m.taskStateMu.Unlock()
@@ -1815,7 +1578,6 @@ func (m *Manager) ConvertProxyPauseToSchedule(id string) error {
 	return nil
 }
 
-// EnqueueTask persists the concurrency hold and syncs the in-memory handle.
 func (m *Manager) EnqueueTask(id, mode string) error {
 	m.taskStateMu.Lock()
 	defer m.taskStateMu.Unlock()
@@ -1864,8 +1626,6 @@ func (m *Manager) EnqueueTask(id, mode string) error {
 	return nil
 }
 
-// StartTaskRunSegment records the start of actual execution, once the engine
-// has admitted a task and is about to run planner/worker work.
 func (m *Manager) StartTaskRunSegment(id string) error {
 	m.taskStateMu.Lock()
 	defer m.taskStateMu.Unlock()
@@ -1889,8 +1649,6 @@ func (m *Manager) StartTaskRunSegment(id string) error {
 	return nil
 }
 
-// FinalizeTaskRunSegment is idempotent and is used by pause/terminal paths that
-// may race with a late engine cancellation.
 func (m *Manager) FinalizeTaskRunSegment(id string) error {
 	m.taskStateMu.Lock()
 	defer m.taskStateMu.Unlock()
@@ -1936,8 +1694,6 @@ func (m *Manager) syncTaskRuntime(id string, n int64) error {
 	return nil
 }
 
-// DequeueTask removes the concurrency hold. clearMode=false is used when a user
-// pauses a queued task so a later resume still knows whether bootstrap is needed.
 func (m *Manager) DequeueTask(id string, clearMode bool) error {
 	m.taskStateMu.Lock()
 	defer m.taskStateMu.Unlock()
@@ -1962,7 +1718,6 @@ func (m *Manager) DequeueTask(id string, clearMode bool) error {
 	return nil
 }
 
-// TaskStatus returns a task's current in-memory status (empty if unknown).
 func (m *Manager) TaskStatus(id string) string {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
@@ -1972,8 +1727,6 @@ func (m *Manager) TaskStatus(id string) string {
 	return ""
 }
 
-// StampTaskFirstRun stamps first_run_at + deadline_at on the first real run (idempotent
-// in DB) and mirrors deadline_at on the live handle. Returns the deadline unix (0 = 不限).
 func (m *Manager) StampTaskFirstRun(id string) (int64, error) {
 	m.taskStateMu.Lock()
 	defer m.taskStateMu.Unlock()
@@ -2008,9 +1761,6 @@ func (m *Manager) StampTaskFirstRun(id string) (int64, error) {
 	return dlUnix, nil
 }
 
-// SetTaskStatusGuarded sets a TERMINAL status only if the task isn't already terminal
-// (resolves the completed↔timeout race — first terminal writer wins). Reflects the
-// won status on the live handle. won=false means another terminal already stuck.
 func (m *Manager) SetTaskStatusGuarded(id, status string) (won bool, err error) {
 	return m.SetTaskStatusGuardedReason(id, status, "")
 }
@@ -2030,8 +1780,6 @@ func (m *Manager) SetTaskStatusGuardedReason(id, status, reason string) (won boo
 	if err != nil || !won {
 		return won, err
 	}
-	// Mirror the committed terminal transition before any optional hydration.
-	// This keeps the in-memory clock stopped even if GetTask later fails.
 	m.mu.Lock()
 	if t := m.tasks[id]; t != nil {
 		t.updateLifecycle(func(state *taskLifecycleState) {
@@ -2058,8 +1806,6 @@ func (m *Manager) SetTaskStatusGuardedReason(id, status, reason string) (won boo
 	return true, nil
 }
 
-// SetTaskStatus persists a task's lifecycle status (e.g. "done") and reflects it
-// on the in-memory handle so the derived DTO status shows it without a reload.
 func (m *Manager) SetTaskStatus(id, status string) error {
 	m.taskStateMu.Lock()
 	defer m.taskStateMu.Unlock()
@@ -2071,8 +1817,6 @@ func (m *Manager) SetTaskStatus(id, status string) error {
 	if err != nil {
 		return err
 	}
-	// Mirror the successful UPDATE immediately. A later GetTask hydration is
-	// best-effort and must not reopen a terminal clock in memory.
 	m.mu.Lock()
 	if t := m.tasks[id]; t != nil {
 		t.updateLifecycle(func(state *taskLifecycleState) {
@@ -2103,11 +1847,6 @@ func (m *Manager) SetTaskStatus(id, status string) error {
 	return nil
 }
 
-// DeleteTask removes a task and optionally its related global data. Traffic has
-// no task-id column, so related exchanges are resolved by exact hosts from the
-// task's asset rows. Files are staged before the database operation; traffic is
-// staged while PostgreSQL excludes asset/anchor writers. Both are restored on a
-// database failure and purged only after its commit.
 func (m *Manager) DeleteTask(id string, opts DeleteTaskOptions) (DeleteTaskResult, error) {
 	result := DeleteTaskResult{Deleted: id}
 	n, err := strconv.ParseInt(id, 10, 64)
@@ -2159,10 +1898,6 @@ func (m *Manager) DeleteTask(id string, opts DeleteTaskOptions) (DeleteTaskResul
 	result.FindingsDeleted = dbResult.FindingsDeleted
 	result.LLMRecordsDeleted = dbResult.LLMRecordsDeleted
 
-	// PostgreSQL is now authoritative: finalize the staged external deletion and
-	// forget the live task even if a final purge reports an error. Such errors are
-	// typed so the HTTP layer can still tear down the task runtime instead of
-	// incorrectly reviving a task whose database row is already gone.
 	var finalizeErrs []error
 	if trafficStage != nil {
 		if err := trafficStage.Commit(); err != nil {
@@ -2181,8 +1916,6 @@ func (m *Manager) DeleteTask(id string, opts DeleteTaskOptions) (DeleteTaskResul
 	return result, nil
 }
 
-// taskDeleteCommittedError means PostgreSQL deletion succeeded but purging one
-// of the recoverable staging directories failed. The task must stay deleted.
 type taskDeleteCommittedError struct{ err error }
 
 func (e *taskDeleteCommittedError) Error() string {
@@ -2193,8 +1926,6 @@ func (e *taskDeleteCommittedError) Unwrap() error { return e.err }
 
 func rollbackTaskDelete(cause error, trafficStage *traffic.HostDeleteStage, fileStage *taskFileDeleteStage) error {
 	errs := []error{cause}
-	// Reverse the preparation order. Both restorations are attempted even if the
-	// first one fails, and errors.Join preserves the original PostgreSQL error.
 	if trafficStage != nil {
 		if err := trafficStage.Rollback(); err != nil {
 			errs = append(errs, fmt.Errorf("restore traffic after task delete failure: %w", err))
@@ -2244,9 +1975,6 @@ type taskFileDeleteStage struct {
 	done     bool
 }
 
-// stageTaskFiles atomically renames the task workspace and owned transcripts to
-// a same-filesystem staging directory. The trailing dash in the transcript
-// prefix is significant: exploration 12 must not match exploration 123.
 func stageTaskFiles(dataDir, taskID string, explorationID int64) (*taskFileDeleteStage, error) {
 	stage := &taskFileDeleteStage{}
 	var targets []string
@@ -2341,7 +2069,6 @@ func (s *taskFileDeleteStage) rollback() error {
 	return errors.Join(errs...)
 }
 
-// deleteTaskFiles retains the standalone helper contract used by focused tests.
 func deleteTaskFiles(dataDir, taskID string, explorationID int64) (bool, error) {
 	stage, err := stageTaskFiles(dataDir, taskID, explorationID)
 	if err != nil {
@@ -2361,7 +2088,6 @@ func (m *Manager) Task(id string) (*Task, bool) {
 	return t, ok
 }
 
-// ActiveTask returns the currently active task (or nil).
 func (m *Manager) ActiveTask() *Task {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
@@ -2371,7 +2097,6 @@ func (m *Manager) ActiveTask() *Task {
 	return m.tasks[m.active]
 }
 
-// SetActive switches the active task. Returns false if the id is unknown.
 func (m *Manager) SetActive(id string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -2397,8 +2122,6 @@ func (m *Manager) List() []*Task {
 	for _, t := range m.tasks {
 		out = append(out, t)
 	}
-	// 置顶任务优先，组内按置顶时间倒序；普通任务按 id 倒序。m.tasks 是 map，
-	// 每次轮询都必须重排，id 则为同刻创建任务提供稳定且唯一的兜底顺序。
 	sort.Slice(out, func(i, j int) bool {
 		iState := out[i].lifecycleSnapshot()
 		jState := out[j].lifecycleSnapshot()
@@ -2415,8 +2138,6 @@ func (m *Manager) List() []*Task {
 	return out
 }
 
-// Notify signals that the asset/exploration graph changed (debounced consumer
-// wakes the planner). Non-blocking.
 func (t *Task) Notify() {
 	select {
 	case t.notify <- struct{}{}:
@@ -2424,10 +2145,6 @@ func (t *Task) Notify() {
 	}
 }
 
-// NotifyDone is Notify plus a hint: a worker just finished intentID and that is
-// what triggered this wake-up. The planner reads the accumulated triggers next
-// round so it can spell out which intent finished (+ its output). Events pile up
-// (debounce) until the round drains them via drainTriggers.
 func (t *Task) NotifyDone(intentID int64) {
 	if intentID > 0 {
 		t.trigMu.Lock()
@@ -2437,8 +2154,6 @@ func (t *Task) NotifyDone(intentID int64) {
 	t.Notify()
 }
 
-// NotifyFinding records that a worker reported a finding on intentID (summary),
-// then wakes the planner — so the round spells out which intent found what.
 func (t *Task) NotifyFinding(intentID int64, summary string) {
 	t.trigMu.Lock()
 	t.pendingTriggers = append(t.pendingTriggers, agent.TriggerEvent{Kind: "finding", IntentID: intentID, Detail: summary})
@@ -2446,12 +2161,6 @@ func (t *Task) NotifyFinding(intentID int64, summary string) {
 	t.Notify()
 }
 
-// NotifyGoal records that one OR MORE goals were added in a single set_goals call —
-// by the human via the main agent — then wakes the planner, so the next round spells
-// out "人新增了 N 个目标：…" instead of the planner having to spot new open goals in
-// the overview. One call → one trigger event (set_goals 的一次批量算一条，不逐条刷屏).
-// The event survives an early-returning terminal round (drain happens after the gate),
-// so a set_goals that revives a done task still surfaces it once the task is running.
 func (t *Task) NotifyGoal(texts []string) {
 	if len(texts) == 0 {
 		return
@@ -2462,11 +2171,6 @@ func (t *Task) NotifyGoal(texts []string) {
 	t.Notify()
 }
 
-// NotifyHint records that one OR MORE hints were added in a single add_hint call —
-// by the human via the main agent, or by cross-task orchestration — then wakes the
-// planner, so the next round is told "人新增了 N 条战略提示：…" and looks at them
-// directly instead of having to spot the new hint folded into the graph overview.
-// One call → one trigger event (a batched add_hint counts as one, not one per hint).
 func (t *Task) NotifyHint(texts []string) {
 	if len(texts) == 0 {
 		return
@@ -2477,9 +2181,6 @@ func (t *Task) NotifyHint(texts []string) {
 	t.Notify()
 }
 
-// NotifyGoalDeleted records that the human deleted a goal (via 总览的目标管理), then
-// wakes the planner so the next round spells out which goal was removed. The event
-// survives an early-returning terminal round (drain happens after the gate).
 func (t *Task) NotifyGoalDeleted(text string) {
 	text = strings.TrimSpace(text)
 	if text == "" {
@@ -2491,9 +2192,6 @@ func (t *Task) NotifyGoalDeleted(text string) {
 	t.Notify()
 }
 
-// NotifyGoalEdited records that the human edited a goal (via 总览的目标管理), then wakes
-// the planner so the next round spells out the old→new change. The event survives an
-// early-returning terminal round (drain happens after the gate).
 func (t *Task) NotifyGoalEdited(oldText, newText string) {
 	oldText, newText = strings.TrimSpace(oldText), strings.TrimSpace(newText)
 	if newText == "" {
@@ -2505,11 +2203,6 @@ func (t *Task) NotifyGoalEdited(oldText, newText string) {
 	t.Notify()
 }
 
-// NotifyCancelled records that the human deleted intentID (reason = 删除原因), then
-// wakes the planner so the next round spells out which intent was removed and why.
-// summary is the intent's text captured before deletion — needed for hard delete,
-// where the node is gone by the time the planner reads the trigger. Applies to both
-// soft (state='deleted') and hard (physical cascade) delete.
 func (t *Task) NotifyCancelled(intentID int64, summary, reason string) {
 	if intentID > 0 {
 		t.trigMu.Lock()
@@ -2519,7 +2212,6 @@ func (t *Task) NotifyCancelled(intentID int64, summary, reason string) {
 	t.Notify()
 }
 
-// drainTriggers returns and clears the trigger events accumulated since the last round.
 func (t *Task) drainTriggers() []agent.TriggerEvent {
 	t.trigMu.Lock()
 	defer t.trigMu.Unlock()

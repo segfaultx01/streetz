@@ -38,7 +38,6 @@ func manualScheduleTask(t *testing.T, s *Server) *Task {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Avoid bootstrapping real agent work; this is an existing paused task.
 	task.updateLifecycle(func(state *taskLifecycleState) { state.FirstRunAt = 1 })
 	t.Cleanup(func() { _, _ = s.m.DeleteTask(task.ID, DeleteTaskOptions{}) })
 	return task
@@ -59,8 +58,6 @@ func manualSchedulePlan(t *testing.T, s *Server, tasks ...*Task) *db.TaskSchedul
 	return plan
 }
 
-// Admission uses the real clock. Verify it wrote a live override, then freeze
-// just its deadline so calendar ticks can exercise exact boundaries on any date.
 func freezeManualScheduleDeadline(t *testing.T, s *Server, task *Task) {
 	t.Helper()
 	var until time.Time
@@ -110,7 +107,6 @@ func TestCalendarManualTaskResumeSurvivesTicks(t *testing.T) {
 					t.Fatal("manual resume started another task in the same plan")
 				}
 			}
-			// A fresh scheduler also reads the committed override.
 			sc = &Scheduler{s: s, pg: s.m.pg, startedAt: calendarTestTime("2026-10-19T17:01:00+08:00")}
 			sc.fireTaskSchedulesAt(calendarTestTime("2026-10-19T17:01:05+08:00"))
 			if task.lifecycleSnapshot().Paused {
@@ -147,7 +143,6 @@ func TestCalendarManualResumePreservesFIFO(t *testing.T) {
 	if state.Paused || !state.Queued {
 		t.Fatalf("calendar removed manually resumed task from FIFO: %+v", state)
 	}
-	// Promotion uses ordinary admission, which must preserve the override.
 	if err := s.m.ApplyTaskPause(holder.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -213,7 +208,6 @@ func TestCalendarManualDeadlineAcrossRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	freezeManualScheduleDeadline(t, s, task)
-	// The process was down across the entire window; no active tick consumed it.
 	sc = &Scheduler{s: s, pg: s.m.pg, startedAt: calendarTestTime("2026-10-19T23:05:00+08:00")}
 	sc.fireTaskSchedulesAt(calendarTestTime("2026-10-19T23:05:05+08:00"))
 	if !task.lifecycleSnapshot().Paused {

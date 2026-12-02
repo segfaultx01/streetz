@@ -28,7 +28,6 @@ func TestProxyPreservesUserAgent(t *testing.T) {
 				flow.Request.Header.Set("User-Agent", ua)
 			}
 			(&sink{}).Requestheaders(flow)
-			// go-mitmproxy rebuilds the outbound request by adding every value.
 			req, _ := http.NewRequest(http.MethodGet, server.URL, nil)
 			for key, values := range flow.Request.Header {
 				for _, value := range values {

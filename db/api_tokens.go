@@ -14,14 +14,10 @@ import (
 	"unicode/utf8"
 )
 
-// SettingMCPServerEnabled gates the /mcp endpoint. Off by default: creating a
-// task starts real testing against a target, so exposure is an explicit choice.
 const SettingMCPServerEnabled = "mcp_server_enabled"
 
-// SettingMCPServerAccess holds the /mcp source allowlist and trusted proxies as JSON.
 const SettingMCPServerAccess = "mcp_server_access"
 
-// API token scopes. A tool is callable only when the token carries its scope.
 const (
 	APIScopeRead        = "read"
 	APIScopeTaskCreate  = "task:create"
@@ -29,13 +25,11 @@ const (
 )
 
 const (
-	// APITokenPrefix makes a leaked token recognisable to secret scanners.
 	APITokenPrefix       = "artex_mcp_"
 	MaxAPITokenNameRunes = 80
 	MaxAPITokenCompanies = 50
 	MaxAPITokenLimit     = 10000
-	// mcpAuditKeep bounds the audit table; older rows are trimmed on insert.
-	mcpAuditKeep = 20000
+	mcpAuditKeep         = 20000
 )
 
 var (
@@ -43,8 +37,6 @@ var (
 	ErrAPITokenNotFound = errors.New("api token not found")
 )
 
-// APIToken is a long-lived, revocable credential for external MCP clients.
-// The plaintext is never stored and never serialised.
 type APIToken struct {
 	ID              int64      `json:"id"`
 	Name            string     `json:"name"`
@@ -59,12 +51,10 @@ type APIToken struct {
 	CreatedAt       time.Time  `json:"created_at"`
 }
 
-// Usable reports whether the token may authenticate at the given time.
 func (t *APIToken) Usable(now time.Time) bool {
 	return t != nil && t.RevokedAt == nil && (t.ExpiresAt == nil || now.Before(*t.ExpiresAt))
 }
 
-// HasScope reports whether the token carries scope.
 func (t *APIToken) HasScope(scope string) bool {
 	if t == nil {
 		return false
@@ -77,7 +67,6 @@ func (t *APIToken) HasScope(scope string) bool {
 	return false
 }
 
-// APITokenInput is the caller-supplied part of a new token.
 type APITokenInput struct {
 	Name            string
 	Scopes          []string
@@ -87,21 +76,20 @@ type APITokenInput struct {
 	ExpiresAt       *time.Time
 }
 
-// NormalizeAPITokenInput validates and canonicalises a token definition.
 func NormalizeAPITokenInput(in APITokenInput) (APITokenInput, error) {
 	in.Name = strings.Join(strings.Fields(in.Name), " ")
 	if in.Name == "" {
-		return in, fmt.Errorf("%w: 名称不能为空", ErrAPITokenInvalid)
+		return in, fmt.Errorf("%w: name cannot be empty", ErrAPITokenInvalid)
 	}
 	if utf8.RuneCountInString(in.Name) > MaxAPITokenNameRunes {
-		return in, fmt.Errorf("%w: 名称最多 %d 个字符", ErrAPITokenInvalid, MaxAPITokenNameRunes)
+		return in, fmt.Errorf("%w: name can be at most %d characters", ErrAPITokenInvalid, MaxAPITokenNameRunes)
 	}
 	seen := map[string]bool{}
 	scopes := make([]string, 0, len(in.Scopes))
 	for _, s := range in.Scopes {
 		s = strings.TrimSpace(s)
 		if s != APIScopeRead && s != APIScopeTaskCreate && s != APIScopeTaskControl {
-			return in, fmt.Errorf("%w: 未知的权限范围 %q", ErrAPITokenInvalid, s)
+			return in, fmt.Errorf("%w: unknown permission scope %q", ErrAPITokenInvalid, s)
 		}
 		if !seen[s] {
 			seen[s] = true
@@ -109,7 +97,7 @@ func NormalizeAPITokenInput(in APITokenInput) (APITokenInput, error) {
 		}
 	}
 	if len(scopes) == 0 {
-		return in, fmt.Errorf("%w: 至少选择一个权限范围", ErrAPITokenInvalid)
+		return in, fmt.Errorf("%w: select at least one permission scope", ErrAPITokenInvalid)
 	}
 	sort.Strings(scopes)
 	in.Scopes = scopes
@@ -117,7 +105,7 @@ func NormalizeAPITokenInput(in APITokenInput) (APITokenInput, error) {
 	companies := make([]int64, 0, len(in.CompanyIDs))
 	for _, id := range in.CompanyIDs {
 		if id <= 0 {
-			return in, fmt.Errorf("%w: 企业 id 无效", ErrAPITokenInvalid)
+			return in, fmt.Errorf("%w: invalid company id", ErrAPITokenInvalid)
 		}
 		if !seenCompany[id] {
 			seenCompany[id] = true
@@ -125,27 +113,25 @@ func NormalizeAPITokenInput(in APITokenInput) (APITokenInput, error) {
 		}
 	}
 	if len(companies) > MaxAPITokenCompanies {
-		return in, fmt.Errorf("%w: 最多限定 %d 个企业", ErrAPITokenInvalid, MaxAPITokenCompanies)
+		return in, fmt.Errorf("%w: can restrict to at most %d companies", ErrAPITokenInvalid, MaxAPITokenCompanies)
 	}
 	sort.Slice(companies, func(i, j int) bool { return companies[i] < companies[j] })
 	in.CompanyIDs = companies
 	if in.MaxActiveTasks < 0 || in.MaxActiveTasks > MaxAPITokenLimit ||
 		in.MaxTasksPerHour < 0 || in.MaxTasksPerHour > MaxAPITokenLimit {
-		return in, fmt.Errorf("%w: 限额必须在 0 到 %d 之间", ErrAPITokenInvalid, MaxAPITokenLimit)
+		return in, fmt.Errorf("%w: limit must be between 0 and %d", ErrAPITokenInvalid, MaxAPITokenLimit)
 	}
 	if in.ExpiresAt != nil && !in.ExpiresAt.After(time.Now()) {
-		return in, fmt.Errorf("%w: 过期时间必须晚于当前时间", ErrAPITokenInvalid)
+		return in, fmt.Errorf("%w: expiration time must be later than current time", ErrAPITokenInvalid)
 	}
 	return in, nil
 }
 
-// HashAPIToken returns the storage hash of a plaintext token.
 func HashAPIToken(plaintext string) string {
 	sum := sha256.Sum256([]byte(plaintext))
 	return hex.EncodeToString(sum[:])
 }
 
-// NewAPITokenPlaintext generates a fresh random token.
 func NewAPITokenPlaintext() (string, error) {
 	buf := make([]byte, 32)
 	if _, err := rand.Read(buf); err != nil {
@@ -191,7 +177,6 @@ func scanAPIToken(row interface{ Scan(...any) error }) (*APIToken, error) {
 	return &t, nil
 }
 
-// CreateAPIToken stores a new token and returns it with its one-time plaintext.
 func (d *DB) CreateAPIToken(in APITokenInput) (*APIToken, string, error) {
 	in, err := NormalizeAPITokenInput(in)
 	if err != nil {
@@ -218,7 +203,6 @@ RETURNING `+apiTokenCols, in.Name, HashAPIToken(plaintext), plaintext[:len(APITo
 	return t, plaintext, nil
 }
 
-// ListAPITokens returns every token, newest first.
 func (d *DB) ListAPITokens() ([]*APIToken, error) {
 	rows, err := d.Query(`SELECT ` + apiTokenCols + ` FROM api_tokens ORDER BY id DESC`)
 	if err != nil {
@@ -236,9 +220,6 @@ func (d *DB) ListAPITokens() ([]*APIToken, error) {
 	return out, rows.Err()
 }
 
-// APITokenByHash looks a token up by the hash of its plaintext. It returns
-// (nil, nil) when no such token exists; revocation and expiry are the caller's
-// check so the reason can be reported.
 func (d *DB) APITokenByHash(hash string) (*APIToken, error) {
 	t, err := scanAPIToken(d.QueryRow(`SELECT `+apiTokenCols+` FROM api_tokens WHERE token_hash=$1`, hash))
 	if err == sql.ErrNoRows {
@@ -247,7 +228,6 @@ func (d *DB) APITokenByHash(hash string) (*APIToken, error) {
 	return t, err
 }
 
-// TouchAPIToken records use, at most once a minute per token.
 func (d *DB) TouchAPIToken(id int64) error {
 	_, err := d.Exec(`
 UPDATE api_tokens SET last_used_at = now()
@@ -255,7 +235,6 @@ WHERE id=$1 AND (last_used_at IS NULL OR last_used_at < now() - interval '1 minu
 	return err
 }
 
-// RevokeAPIToken disables a token immediately. Revoking twice is a no-op.
 func (d *DB) RevokeAPIToken(id int64) error {
 	res, err := d.Exec(`UPDATE api_tokens SET revoked_at = COALESCE(revoked_at, now()) WHERE id=$1`, id)
 	if err != nil {
@@ -267,7 +246,6 @@ func (d *DB) RevokeAPIToken(id int64) error {
 	return nil
 }
 
-// DeleteAPIToken removes a token. Its audit rows are kept.
 func (d *DB) DeleteAPIToken(id int64) error {
 	res, err := d.Exec(`DELETE FROM api_tokens WHERE id=$1`, id)
 	if err != nil {
@@ -279,14 +257,11 @@ func (d *DB) DeleteAPIToken(id int64) error {
 	return nil
 }
 
-// RecordAPITokenTask notes that a token created a task (quota accounting).
 func (d *DB) RecordAPITokenTask(tokenID, taskID int64) error {
 	_, err := d.Exec(`INSERT INTO api_token_tasks(token_id, task_id) VALUES ($1,$2) ON CONFLICT DO NOTHING`, tokenID, taskID)
 	return err
 }
 
-// APITokenTaskUsage returns how many tasks the token created in the last hour
-// and the ids of every task it ever created (for the active-task count).
 func (d *DB) APITokenTaskUsage(tokenID int64) (lastHour int, taskIDs []int64, err error) {
 	rows, err := d.Query(`
 SELECT task_id, created_at > now() - interval '1 hour' FROM api_token_tasks WHERE token_id=$1`, tokenID)
@@ -310,7 +285,6 @@ SELECT task_id, created_at > now() - interval '1 hour' FROM api_token_tasks WHER
 	return lastHour, taskIDs, rows.Err()
 }
 
-// MCPAuditEntry is one tools/call made through the MCP endpoint.
 type MCPAuditEntry struct {
 	ID         int64     `json:"id"`
 	TokenID    int64     `json:"token_id"`
@@ -324,7 +298,6 @@ type MCPAuditEntry struct {
 	CreatedAt  time.Time `json:"created_at"`
 }
 
-// InsertMCPAudit appends an audit row and trims rows beyond the retention bound.
 func (d *DB) InsertMCPAudit(e MCPAuditEntry) error {
 	var id int64
 	if err := d.QueryRow(`
@@ -337,7 +310,6 @@ VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
 	return err
 }
 
-// ListMCPAudit returns the newest audit rows, optionally for one token.
 func (d *DB) ListMCPAudit(tokenID int64, limit int) ([]MCPAuditEntry, error) {
 	if limit <= 0 || limit > 500 {
 		limit = 100

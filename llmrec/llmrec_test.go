@@ -102,7 +102,7 @@ func TestSideUsageRecordedOnceOnConsumerCancellation(t *testing.T) {
 			}
 			if early && event.Type == llm.SEMessageDelta {
 				cancel()
-				break // Consumer exits before the provider can return a cancellation event.
+				break
 			}
 		}
 		cancel()

@@ -2,7 +2,6 @@ package db
 
 import "testing"
 
-// mustIntent / mustNode / mustLink are terse builders for the delete-cascade tests.
 func mustIntent(t *testing.T, es *ExplorationStore, summary string) int64 {
 	t.Helper()
 	id, err := es.AddIntent(map[string]any{"summary": summary}, 1, nil, "planner")
@@ -37,74 +36,69 @@ func gone(t *testing.T, es *ExplorationStore, id int64) bool {
 	return n == nil
 }
 
-// TestSoftDeleteIntent 假删除置 deleted + delete_reason,保留节点。
 func TestSoftDeleteIntent(t *testing.T) {
 	d, err := Open(testDSN(t))
 	if err != nil {
 		t.Skipf("postgres unavailable (%v) — skipping", err)
 	}
 	defer d.Close()
-	expID, err := d.CreateExploration("soft delete", "假删除")
+	expID, err := d.CreateExploration("soft delete", "Soft deletion")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer d.Exec(`DELETE FROM explorations WHERE id=$1`, expID)
 	es := d.Exploration(expID)
 
-	intent := mustIntent(t, es, "待删意图")
+	intent := mustIntent(t, es, "Intent to delete")
 	if err := es.SetIntentState(intent, "paused"); err != nil {
 		t.Fatal(err)
 	}
-	summary, err := es.SoftDeleteIntent(intent, "方向判断错误")
+	summary, err := es.SoftDeleteIntent(intent, "Wrong direction")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if summary != "待删意图" {
-		t.Fatalf("summary=%q, want 待删意图", summary)
+	if summary != "Intent to delete" {
+		t.Fatalf("summary=%q, want Intent to delete", summary)
 	}
 	n, err := es.GetNode(intent)
 	if err != nil || n == nil {
 		t.Fatalf("intent removed by soft delete: n=%+v err=%v", n, err)
 	}
-	if n.State != StateIntentDeleted || n.DeleteReason != "方向判断错误" {
-		t.Fatalf("state=%q delete_reason=%q, want deleted/方向判断错误", n.State, n.DeleteReason)
+	if n.State != StateIntentDeleted || n.DeleteReason != "Wrong direction" {
+		t.Fatalf("state=%q delete_reason=%q, want deleted/Wrong direction", n.State, n.DeleteReason)
 	}
-	// 待领(open)意图也允许假删除。
-	openIntent := mustIntent(t, es, "待领意图")
-	if _, err := es.SoftDeleteIntent(openIntent, "方向不需要了"); err != nil {
+	openIntent := mustIntent(t, es, "Unclaimed intents")
+	if _, err := es.SoftDeleteIntent(openIntent, "Direction no longer needed"); err != nil {
 		t.Fatalf("soft delete open intent: %v", err)
 	}
 	if n, err := es.GetNode(openIntent); err != nil || n == nil || n.State != StateIntentDeleted {
 		t.Fatalf("open intent not soft-deleted: n=%+v err=%v", n, err)
 	}
 
-	// 已删除(deleted)等其它状态不能再假删除。
-	if _, err := es.SoftDeleteIntent(intent, "再删"); err == nil {
+	if _, err := es.SoftDeleteIntent(intent, "Delete again"); err == nil {
 		t.Fatal("soft-deleting an already-deleted intent unexpectedly succeeded")
 	}
 }
 
-// TestHardDeleteCascadesExclusiveDescendants 真删除沿链路级联删除独占子孙到叶子。
 func TestHardDeleteCascadesExclusiveDescendants(t *testing.T) {
 	d, err := Open(testDSN(t))
 	if err != nil {
 		t.Skipf("postgres unavailable (%v) — skipping", err)
 	}
 	defer d.Close()
-	expID, err := d.CreateExploration("hard cascade", "级联删除")
+	expID, err := d.CreateExploration("hard cascade", "Cascade delete")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer d.Exec(`DELETE FROM explorations WHERE id=$1`, expID)
 	es := d.Exploration(expID)
 
-	// intent1 --yields--> fact1 --derived_from--> intent2 --yields--> fact2(叶子)
-	intent1 := mustIntent(t, es, "根意图")
-	fact1 := mustNode(t, es, KindFact, "事实1")
+	intent1 := mustIntent(t, es, "Root intent")
+	fact1 := mustNode(t, es, KindFact, "Fact 1")
 	mustLink(t, es, intent1, RelYields, fact1)
-	intent2 := mustIntent(t, es, "衍生意图")
+	intent2 := mustIntent(t, es, "Derived intent")
 	mustLink(t, es, fact1, RelDerivedFrom, intent2)
-	fact2 := mustNode(t, es, KindFact, "事实2")
+	fact2 := mustNode(t, es, KindFact, "Fact 2")
 	mustLink(t, es, intent2, RelYields, fact2)
 
 	cleanup, err := es.CancelIntent(intent1)
@@ -121,41 +115,38 @@ func TestHardDeleteCascadesExclusiveDescendants(t *testing.T) {
 	}
 }
 
-// TestHardDeletePreservesSharedAndGoal 真删除保留共享子孙(还有其它父)与目标。
 func TestHardDeletePreservesSharedAndGoal(t *testing.T) {
 	d, err := Open(testDSN(t))
 	if err != nil {
 		t.Skipf("postgres unavailable (%v) — skipping", err)
 	}
 	defer d.Close()
-	expID, err := d.CreateExploration("hard preserve", "保留共享/目标")
+	expID, err := d.CreateExploration("hard preserve", "Keep shared/goal")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer d.Exec(`DELETE FROM explorations WHERE id=$1`, expID)
 	es := d.Exploration(expID)
 
-	goal, err := es.AddGoal(map[string]any{"text": "拿下后台"}, "human")
+	goal, err := es.AddGoal(map[string]any{"text": "Compromise admin panel"}, "human")
 	if err != nil {
 		t.Fatal(err)
 	}
-	// intent1 独占 finding(proves goal),intent1 与 intentX 共享 fact1(fact1 衍生出 intent2)。
-	intent1 := mustIntent(t, es, "待删意图")
-	intentX := mustIntent(t, es, "旁路意图")
-	finding := mustNode(t, es, KindFinding, "漏洞")
+	intent1 := mustIntent(t, es, "Intent to delete")
+	intentX := mustIntent(t, es, "Side-path intent")
+	finding := mustNode(t, es, KindFinding, "Finding")
 	mustLink(t, es, intent1, RelYields, finding)
 	mustLink(t, es, finding, RelProves, goal)
-	shared := mustNode(t, es, KindFact, "共享事实")
+	shared := mustNode(t, es, KindFact, "Shared fact")
 	mustLink(t, es, intent1, RelYields, shared)
 	mustLink(t, es, intentX, RelYields, shared)
-	intent2 := mustIntent(t, es, "由共享事实衍生")
+	intent2 := mustIntent(t, es, "Derived from shared fact")
 	mustLink(t, es, shared, RelDerivedFrom, intent2)
 
 	cleanup, err := es.CancelIntent(intent1)
 	if err != nil {
 		t.Fatal(err)
 	}
-	// 只删 intent1 与其独占的 finding;shared(有 intentX 父)及其下游 intent2、goal 全保留。
 	if cleanup.Intents != 1 || cleanup.Findings != 1 || cleanup.Facts != 0 {
 		t.Fatalf("cleanup=%+v, want 1 intent / 1 finding / 0 fact", cleanup)
 	}

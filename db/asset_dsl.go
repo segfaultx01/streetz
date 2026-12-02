@@ -7,26 +7,22 @@ import (
 	"unicode"
 )
 
-// Expr is one leaf DSL clause.
 type Expr struct {
-	Field string // empty = bare-text full-text search
-	Op    string // "=", "==", "!=", ">", ">=", "<", "<="
+	Field string
+	Op    string
 	Value string
 }
 
-// astNode is a node in the parsed DSL expression tree.
 type astNode struct {
-	kind     string // "and", "or", "leaf"
+	kind     string
 	children []*astNode
-	expr     *Expr // only for "leaf"
+	expr     *Expr
 }
 
 func andNode(cs []*astNode) *astNode { return &astNode{kind: "and", children: cs} }
 func orNode(cs []*astNode) *astNode  { return &astNode{kind: "or", children: cs} }
 func leafNode(e Expr) *astNode       { return &astNode{kind: "leaf", expr: &e} }
 
-// knownStringFields maps DSL field name → SQL column name.
-// NOTE: "type" is intentionally excluded — it is a separate parameter, not a DSL field.
 var knownStringFields = map[string]string{
 	"domain":       "domain",
 	"root_domain":  "root_domain",
@@ -45,14 +41,12 @@ var knownStringFields = map[string]string{
 	"record_type":  "record_type",
 }
 
-// knownArrayFields maps DSL field name → SQL column name (array).
 var knownArrayFields = map[string]string{
 	"technology":   "technologies",
 	"technologies": "technologies",
 	"tech":         "technologies",
 }
 
-// knownNumericFields maps DSL field name → SQL column name (integer).
 var knownNumericFields = map[string]string{
 	"id":          "id",
 	"port":        "port",
@@ -68,8 +62,6 @@ func isKnownField(f string) bool {
 	return s || a || n || f == "company_id" || f == "task_id"
 }
 
-// ── tokeniser ────────────────────────────────────────────────────────────────
-
 const (
 	tkField = "FIELD"
 	tkBare  = "BARE"
@@ -82,7 +74,7 @@ const (
 
 type tok struct {
 	kind string
-	expr *Expr // set for tkField and tkBare
+	expr *Expr
 }
 
 func tokenize(s string) ([]tok, error) {
@@ -128,14 +120,6 @@ func tokenize(s string) ([]tok, error) {
 	tokens = append(tokens, tok{kind: tkEOF})
 	return tokens, nil
 }
-
-// ── parser ───────────────────────────────────────────────────────────────────
-//
-// Grammar (AND binds tighter than OR):
-//   expr     = or_expr
-//   or_expr  = and_expr (OR and_expr)*
-//   and_expr = atom    (AND atom)*
-//   atom     = FIELD | BARE | '(' expr ')'
 
 type dslParser struct {
 	tokens []tok
@@ -208,29 +192,17 @@ func (p *dslParser) parseAtom() (*astNode, error) {
 			return nil, err
 		}
 		if p.peek().kind != tkRP {
-			return nil, fmt.Errorf("DSL 语法错误：缺少右括号 ')'")
+			return nil, fmt.Errorf("DSL syntax error: missing closing parenthesis ')'")
 		}
 		p.consume()
 		return node, nil
 	case tkEOF:
-		return nil, fmt.Errorf("DSL 语法错误：表达式不完整")
+		return nil, fmt.Errorf("DSL syntax error: incomplete expression")
 	default:
-		return nil, fmt.Errorf("DSL 语法错误：意外的 token '%s'", t.kind)
+		return nil, fmt.Errorf("DSL syntax error: unexpected token '%s'", t.kind)
 	}
 }
 
-// ParseDSL parses a DSL query string into an expression tree.
-//
-// Syntax:
-//
-//	field=value      fuzzy match (ILIKE '%value%')
-//	field==value     exact match
-//	field!=value     exclude fuzzy
-//	port>8080        numeric comparison
-//	bare word        full-text fuzzy across all main text fields
-//
-// Operators: AND OR (case-insensitive), parentheses for grouping.
-// AND binds tighter than OR.
 func ParseDSL(s string) (*astNode, error) {
 	if strings.TrimSpace(s) == "" {
 		return nil, nil
@@ -245,14 +217,11 @@ func ParseDSL(s string) (*astNode, error) {
 		return nil, err
 	}
 	if p.peek().kind != tkEOF {
-		return nil, fmt.Errorf("DSL 语法错误：意外的内容 '%s'", p.peek().kind)
+		return nil, fmt.Errorf("DSL syntax error: unexpected content '%s'", p.peek().kind)
 	}
 	return node, nil
 }
 
-// ── SQL builder ──────────────────────────────────────────────────────────────
-
-// fullTextCols are searched for bare-text tokens.
 var fullTextCols = []string{
 	"domain", "root_domain", "ip", "url", "page_title",
 	"icp", "service_name", "app_name", "app_description",
@@ -260,7 +229,7 @@ var fullTextCols = []string{
 
 type whereBuilder struct {
 	args []any
-	base int // placeholders are numbered base+1, base+2, …; 0 = the usual $1, $2, …
+	base int
 }
 
 func (b *whereBuilder) next(v any) string {
@@ -299,7 +268,6 @@ func (b *whereBuilder) build(node *astNode) (string, error) {
 func (b *whereBuilder) buildLeaf(e Expr) (string, error) {
 	f := strings.ToLower(e.Field)
 
-	// bare-text: OR across all text fields + arrays
 	if f == "" {
 		p := b.next("%" + e.Value + "%")
 		var parts []string
@@ -313,41 +281,37 @@ func (b *whereBuilder) buildLeaf(e Expr) (string, error) {
 		return "(" + strings.Join(parts, " OR ") + ")", nil
 	}
 
-	// task_id: $N = ANY(task_ids)
 	if f == "task_id" {
 		n, err := strconv.ParseInt(e.Value, 10, 64)
 		if err != nil {
-			return "", fmt.Errorf("task_id 需要整数值: %s", e.Value)
+			return "", fmt.Errorf("task_id requires an integer value: %s", e.Value)
 		}
 		return b.next(n) + " = ANY(task_ids)", nil
 	}
 
-	// company_id: exact integer
 	if f == "company_id" {
 		n, err := strconv.ParseInt(e.Value, 10, 64)
 		if err != nil {
-			return "", fmt.Errorf("company_id 需要整数值: %s", e.Value)
+			return "", fmt.Errorf("company_id requires an integer value: %s", e.Value)
 		}
 		return "company_id = " + b.next(n), nil
 	}
 
-	// numeric fields
 	if col, ok := knownNumericFields[f]; ok {
 		n, err := strconv.Atoi(e.Value)
 		if err != nil {
-			return "", fmt.Errorf("字段 %s 需要整数值: %s", f, e.Value)
+			return "", fmt.Errorf("field %s requires an integer value: %s", f, e.Value)
 		}
 		op := e.Op
 		if op == "==" {
 			op = "="
 		}
 		if op != "=" && op != "!=" && op != ">" && op != ">=" && op != "<" && op != "<=" {
-			return "", fmt.Errorf("字段 %s 不支持运算符 %s", f, e.Op)
+			return "", fmt.Errorf("field %s does not support operator %s", f, e.Op)
 		}
 		return fmt.Sprintf("%s %s %s", col, op, b.next(n)), nil
 	}
 
-	// array fields
 	if col, ok := knownArrayFields[f]; ok {
 		switch e.Op {
 		case "==":
@@ -358,11 +322,10 @@ func (b *whereBuilder) buildLeaf(e Expr) (string, error) {
 			p := b.next("%" + e.Value + "%")
 			return "EXISTS (SELECT 1 FROM unnest(" + col + ") t(v) WHERE v ILIKE " + p + ")", nil
 		default:
-			return "", fmt.Errorf("数组字段 %s 不支持运算符 %s", f, e.Op)
+			return "", fmt.Errorf("array field %s does not support operator %s", f, e.Op)
 		}
 	}
 
-	// string fields
 	if col, ok := knownStringFields[f]; ok {
 		switch e.Op {
 		case "=":
@@ -372,20 +335,17 @@ func (b *whereBuilder) buildLeaf(e Expr) (string, error) {
 		case "!=":
 			return col + " NOT ILIKE " + b.next("%"+e.Value+"%"), nil
 		default:
-			return "", fmt.Errorf("字符串字段 %s 不支持运算符 %s", f, e.Op)
+			return "", fmt.Errorf("string field %s does not support operator %s", f, e.Op)
 		}
 	}
 
-	return "", fmt.Errorf("未知字段: %s", f)
+	return "", fmt.Errorf("unknown field: %s", f)
 }
 
 func buildDSLWhere(node *astNode) (string, []any, error) {
 	return buildDSLWhereBase(node, 0)
 }
 
-// buildDSLWhereBase is buildDSLWhere with a placeholder offset: emitted args are
-// numbered base+1 onward, leaving $1..$base free for the caller (e.g. a scope CTE
-// that reserves $1 for the task id).
 func buildDSLWhereBase(node *astNode, base int) (string, []any, error) {
 	if node == nil {
 		return "1=1", nil, nil
@@ -398,9 +358,6 @@ func buildDSLWhereBase(node *astNode, base int) (string, []any, error) {
 	return clause, b.args, nil
 }
 
-// ── helpers (shared with parser) ─────────────────────────────────────────────
-
-// tryParseFieldExpr tries to parse "field op value" at pos.
 func tryParseFieldExpr(s string, pos int) (Expr, int, bool) {
 	i := pos
 	if i >= len(s) || !isIdentStart(s[i]) {
@@ -434,7 +391,6 @@ func tryParseFieldExpr(s string, pos int) (Expr, int, bool) {
 	return Expr{Field: field, Op: op, Value: value}, end, true
 }
 
-// readToken reads a quoted or unquoted token starting at pos.
 func readToken(s string, pos int) (string, int) {
 	if pos >= len(s) {
 		return "", pos
@@ -464,11 +420,6 @@ func isIdentChar(c byte) bool {
 	return isIdentStart(c) || (c >= '0' && c <= '9')
 }
 
-// ── QueryDSL ─────────────────────────────────────────────────────────────────
-
-// ValidateDSL parses and compiles a DSL expression without touching the
-// database. HTTP callers use it to distinguish client syntax errors from query
-// failures, which must remain server errors.
 func ValidateDSL(dsl string) error {
 	node, err := ParseDSL(dsl)
 	if err != nil {
@@ -478,9 +429,6 @@ func ValidateDSL(dsl string) error {
 	return err
 }
 
-// CountDSL returns the total number of assets matching a DSL expression (and optional
-// type), for server-side pagination — same WHERE as QueryDSL, without LIMIT/OFFSET.
-// taskID > 0 scopes the count to assets attached to that task.
 func (s *AssetStore) CountDSL(dsl, typ string, taskID int64) (int, error) {
 	node, err := ParseDSL(dsl)
 	if err != nil {
@@ -504,10 +452,6 @@ func (s *AssetStore) CountDSL(dsl, typ string, taskID int64) (int, error) {
 	return n, err
 }
 
-// QueryDSL executes a DSL query string against the asset store.
-// typ is an optional asset type filter applied independently of the DSL expression.
-// taskID > 0 scopes results to assets attached to that task and hydrates each
-// row's per-task source metadata (as QueryByTask does).
 func (s *AssetStore) QueryDSL(dsl, typ string, taskID int64, limit, offset int) ([]*Asset, error) {
 	if limit <= 0 {
 		limit = 50
@@ -552,9 +496,6 @@ func (s *AssetStore) QueryDSL(dsl, typ string, taskID int64, limit, offset int) 
 	return assets, nil
 }
 
-// QueryDSLInScope applies the task's live asset-sharing policy. By default only
-// owned and directly related assets are visible; sharing enables global reads.
-// Non-task contexts (taskID<=0) retain global reads.
 func (s *AssetStore) QueryDSLInScope(dsl, typ string, taskID int64, limit, offset int) ([]*Asset, error) {
 	if taskID <= 0 {
 		return s.QueryDSL(dsl, typ, 0, limit, offset)
@@ -569,7 +510,6 @@ func (s *AssetStore) QueryDSLInScope(dsl, typ string, taskID int64, limit, offse
 	if err != nil {
 		return nil, err
 	}
-	// $1 is reserved for taskID (scopeTargetCTE); DSL placeholders start at $2.
 	where, dslArgs, err := buildDSLWhereBase(node, 1)
 	if err != nil {
 		return nil, err
@@ -600,8 +540,6 @@ func (s *AssetStore) QueryDSLInScope(dsl, typ string, taskID int64, limit, offse
 	return assets, nil
 }
 
-// GetByIDsInScope applies the same visibility policy to explicit ID reads.
-// Invisible IDs are omitted. Non-task contexts retain global reads.
 func (s *AssetStore) GetByIDsInScope(taskID int64, ids []int64) ([]*Asset, error) {
 	if taskID <= 0 {
 		return s.GetByIDs(ids)
@@ -610,7 +548,7 @@ func (s *AssetStore) GetByIDsInScope(taskID int64, ids []int64) ([]*Asset, error
 		return nil, nil
 	}
 	args := make([]any, 0, len(ids)+1)
-	args = append(args, taskID) // $1 reserved for scopeTargetCTE
+	args = append(args, taskID)
 	placeholders := make([]string, len(ids))
 	for i, id := range ids {
 		placeholders[i] = fmt.Sprintf("$%d", i+2)

@@ -78,7 +78,7 @@ func TestRepeaterBlockedIPs(t *testing.T) {
 	}))
 	defer srv.Close()
 	code, _, body := repeaterTestSend(t, &Server{}, map[string]any{"url": srv.URL, "use_recording_proxy": false})
-	if code != http.StatusBadRequest || !strings.Contains(body, "拒绝") {
+	if code != http.StatusBadRequest || !strings.Contains(body, "Deny") {
 		t.Fatalf("loopback status=%d body=%s", code, body)
 	}
 }
@@ -86,11 +86,11 @@ func TestRepeaterBlockedIPs(t *testing.T) {
 func TestRepeaterRejectsLegacyNumericHostsIncludingProxyPath(t *testing.T) {
 	t.Setenv(repeaterAllowLocalEnv, "")
 	for _, raw := range []string{
-		"http://2130706433/", // decimal 127.0.0.1
-		"http://0177.0.0.1/", // octal 127.0.0.1
-		"http://127.1/",      // two-part inet_aton form
-		"http://0x7f000001/", // hexadecimal 127.0.0.1
-		"http://9999999999/", // numeric-looking but invalid
+		"http://2130706433/",
+		"http://0177.0.0.1/",
+		"http://127.1/",
+		"http://0x7f000001/",
+		"http://9999999999/",
 	} {
 		u, err := url.Parse(raw)
 		if err != nil {
@@ -101,15 +101,13 @@ func TestRepeaterRejectsLegacyNumericHostsIncludingProxyPath(t *testing.T) {
 		}
 	}
 
-	// The check must run before a configured proxy gets a chance to interpret
-	// the legacy spelling and connect to loopback remotely.
 	proxy := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 		t.Error("proxy received a blocked numeric target")
 	}))
 	defer proxy.Close()
 	s := &Server{m: &Manager{globalProxy: proxy.URL}}
 	code, _, body := repeaterTestSend(t, s, map[string]any{"url": "http://2130706433/"})
-	if code != http.StatusBadRequest || !strings.Contains(body, "拒绝") {
+	if code != http.StatusBadRequest || !strings.Contains(body, "Deny") {
 		t.Fatalf("proxied legacy host status=%d body=%s", code, body)
 	}
 }
@@ -136,7 +134,7 @@ func TestRepeaterTransportBlocksSensitiveDial(t *testing.T) {
 	if conn != nil {
 		conn.Close()
 	}
-	if err == nil || !strings.Contains(err.Error(), "拒绝访问本机/链路本地地址 127.0.0.1") {
+	if err == nil || !strings.Contains(err.Error(), "Access to localhost/link-local address 127.0.0.1") {
 		t.Fatalf("dial should fail at the sensitive-address guard, got %v", err)
 	}
 }
@@ -164,8 +162,6 @@ func TestRepeaterDirectHTTP2(t *testing.T) {
 
 func TestRepeaterTLSHandshakeUsesRequestTimeout(t *testing.T) {
 	t.Setenv(repeaterAllowLocalEnv, "1")
-	// Scale down the inherited timeout so a slow handshake can be tested
-	// without waiting for the default transport's ten-second deadline.
 	base := http.DefaultTransport
 	short := base.(*http.Transport).Clone()
 	short.TLSHandshakeTimeout = 10 * time.Millisecond
@@ -309,7 +305,7 @@ func TestRepeaterRejectsCrossHostRedirect(t *testing.T) {
 	}))
 	defer redirect.Close()
 	_, out, _ := repeaterTestSend(t, &Server{}, map[string]any{"url": redirect.URL, "use_recording_proxy": false})
-	if out.Status != 0 || !strings.Contains(out.Error, "跨主机") {
+	if out.Status != 0 || !strings.Contains(out.Error, "Cross-host") {
 		t.Fatalf("redirect response=%+v", out)
 	}
 }
@@ -334,8 +330,6 @@ func TestRepeaterProxyTransportConstruction(t *testing.T) {
 		}
 	}
 
-	// With capture disabled, the recording-proxy option must preserve the
-	// configured global proxy URL instead of treating it as a host:port.
 	s.m.globalProxy = "socks5://user:pass@127.0.0.1:1080"
 	tr := s.httpProxyTransport(httpExec{UseRecordingProxy: true})
 	if tr == nil || tr.Proxy == nil {
@@ -346,9 +340,6 @@ func TestRepeaterProxyTransportConstruction(t *testing.T) {
 		t.Fatalf("global proxy URL = %#v, err=%v", proxyURL, err)
 	}
 
-	// Capture mode supplies a complete HTTP URL from Traffic.ProxyAddr. The
-	// helper must preserve that scheme and host rather than prefixing http:// a
-	// second time.
 	captured, err := traffic.Open(t.TempDir(), "127.0.0.1:18788")
 	if err != nil {
 		t.Fatalf("traffic.Open: %v", err)
@@ -515,7 +506,6 @@ func TestRepeaterPreservesRawRequestTarget(t *testing.T) {
 		})
 	}
 
-	// Plain HTTP through an HTTP proxy must retain proxy-form absolute URI for both normal and opaque raw paths.
 	proxyAddr, proxyLines := startRawWireCaptureServer(t)
 	proxiedServer := &Server{m: &Manager{globalProxy: "http://" + proxyAddr}}
 	for _, target := range []string{"/item?id=1'", "/a\\b?id=1'"} {
@@ -539,7 +529,6 @@ func TestRepeaterPreservesRawRequestTarget(t *testing.T) {
 		})
 	}
 
-	// HTTP/2 must also preserve raw query and path targets verbatim.
 	h2srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.WriteString(w, r.RequestURI)
 	}))
@@ -577,7 +566,7 @@ func TestRepeaterRawURLValidationAndSSRFGuard(t *testing.T) {
 	code, _, body := repeaterTestSend(t, s, map[string]any{
 		"url": "http://127.0.0.1/a\\b?id=1'", "use_recording_proxy": false,
 	})
-	if code != http.StatusBadRequest || !strings.Contains(body, "拒绝") {
+	if code != http.StatusBadRequest || !strings.Contains(body, "Deny") {
 		t.Fatalf("opaque loopback status=%d body=%s", code, body)
 	}
 }

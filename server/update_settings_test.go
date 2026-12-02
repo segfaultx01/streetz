@@ -68,7 +68,6 @@ func TestUpdateSettingsHTTPPersistence(t *testing.T) {
 		if r := request("PUT", string(body), true); r.Code != 200 {
 			t.Fatalf("save: %d %s", r.Code, r.Body.String())
 		}
-		// Read through a fresh Server to prove the setting comes from the DB.
 		fresh := &Server{m: m}
 		cfg, err := fresh.loadUpdateSettings()
 		if err != nil || cfg.Proxy != strings.TrimSpace(proxy) {

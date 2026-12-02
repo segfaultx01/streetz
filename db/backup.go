@@ -10,31 +10,21 @@ import (
 	"github.com/jackc/pgx/v5/stdlib"
 )
 
-// BackupTable describes one table's columns, in the order its COPY data uses,
-// and how many rows the data holds.
 type BackupTable struct {
 	Name    string   `json:"name"`
 	Columns []string `json:"columns"`
 	Rows    int64    `json:"rows"`
 }
 
-// RestoreTable is one table's COPY text-format data to load during a restore.
 type RestoreTable struct {
 	BackupTable
 	Open func() (io.ReadCloser, error)
 }
 
-// PathPrefixMove rewrites absolute paths recorded under an old data directory
-// (task_archives.archive_path) so they point at the restoring instance's one.
-// Separators are carried separately so a Windows backup lands on Linux intact.
 type PathPrefixMove struct{ From, FromSeparator, To, ToSeparator string }
 
-// backupSkippedTables are neither exported nor replaced: server_logs is this
-// process's own runtime log ring, not data worth migrating.
 var backupSkippedTables = map[string]bool{"server_logs": true}
 
-// tableColumnsSQL lists every ordinary table of the application schema with its
-// writable columns. Generated columns cannot be COPY'd in, so they are left out.
 const tableColumnsSQL = `
 SELECT c.relname::text, array_agg(a.attname::text ORDER BY a.attnum)
 FROM pg_class c
@@ -54,8 +44,6 @@ func columnList(columns []string) string {
 	return strings.Join(quoted, ", ")
 }
 
-// withPgx runs fn on one pooled connection's native pgx handle; COPY is only
-// reachable through it.
 func (d *DB) withPgx(ctx context.Context, fn func(*pgx.Conn) error) error {
 	conn, err := d.Conn(ctx)
 	if err != nil {
@@ -90,9 +78,6 @@ func queryTables(ctx context.Context, tx pgx.Tx) ([]BackupTable, error) {
 	return tables, rows.Err()
 }
 
-// CountActiveTasks returns how many non-deleted, non-terminal tasks are not
-// paused (running, created/unpaused, or queued). Exporting while any exist
-// would race with live disk writes and put active tasks into the backup.
 func (d *DB) CountActiveTasks(ctx context.Context) (int, error) {
 	var count int
 	err := d.QueryRowContext(ctx, `
@@ -104,11 +89,6 @@ WHERE deleted_at IS NULL
 	return count, err
 }
 
-// DumpTables exports every application table from a single read-only
-// REPEATABLE READ snapshot, so rows written while the dump runs never produce a
-// backup whose tables disagree with each other. emit is called once per table
-// with a function that writes the table's COPY text data and returns its row
-// count; emit records the count itself.
 func (d *DB) DumpTables(ctx context.Context, emit func(BackupTable, func(io.Writer) (int64, error)) error) error {
 	return d.withPgx(ctx, func(conn *pgx.Conn) error {
 		tx, err := conn.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
@@ -127,16 +107,13 @@ func (d *DB) DumpTables(ctx context.Context, emit func(BackupTable, func(io.Writ
 				return tag.RowsAffected(), err
 			}
 			if err := emit(table, copyTo); err != nil {
-				return fmt.Errorf("备份表 %s: %w", table.Name, err)
+				return fmt.Errorf("backup table %s: %w", table.Name, err)
 			}
 		}
 		return nil
 	})
 }
 
-// CheckRestoreTables reports whether every table and column of a backup exists
-// in the current schema. A backup taken by a newer ARTEX may carry columns this
-// build does not know; loading it would fail halfway, so it is refused upfront.
 func (d *DB) CheckRestoreTables(ctx context.Context, tables []BackupTable) error {
 	return d.withPgx(ctx, func(conn *pgx.Conn) error {
 		tx, err := conn.BeginTx(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
@@ -164,16 +141,16 @@ func checkRestoreTables(current, tables []BackupTable) error {
 	seen := make(map[string]bool, len(tables))
 	for _, table := range tables {
 		if seen[table.Name] {
-			return fmt.Errorf("备份中表 %s 重复", table.Name)
+			return fmt.Errorf("duplicate table %s in backup", table.Name)
 		}
 		seen[table.Name] = true
 		columns, ok := known[table.Name]
 		if !ok {
-			return fmt.Errorf("备份包含当前版本不存在的表 %s（备份可能来自更新的 ARTEX 版本）", table.Name)
+			return fmt.Errorf("backup contains table %s not present in current version (backup may be from a newer ARTEX version)", table.Name)
 		}
 		for _, column := range table.Columns {
 			if !columns[column] {
-				return fmt.Errorf("备份表 %s 含当前版本不存在的列 %s（备份可能来自更新的 ARTEX 版本）", table.Name, column)
+				return fmt.Errorf("backup table %s contains column %s not present in current version (backup may be from a newer ARTEX version)", table.Name, column)
 			}
 		}
 	}
@@ -182,16 +159,6 @@ func checkRestoreTables(current, tables []BackupTable) error {
 
 type foreignKey struct{ table, name, definition string }
 
-// RestoreTables replaces the contents of every application table with the given
-// data in one transaction: either the whole backup lands or nothing changes.
-// Tables of the current schema that the backup does not carry end up empty;
-// columns it does not carry take their defaults.
-//
-// Foreign keys are dropped for the load and re-added afterwards (which
-// re-validates them), and user triggers are disabled so derived rows such as
-// task_asset_links come from the backup instead of being regenerated on insert.
-// Both only need table ownership, unlike session_replication_role, which needs
-// superuser. Serial sequences are moved past the restored ids.
 func (d *DB) RestoreTables(ctx context.Context, tables []RestoreTable, move PathPrefixMove) error {
 	return d.withPgx(ctx, func(conn *pgx.Conn) error {
 		tx, err := conn.Begin(ctx)
@@ -224,37 +191,33 @@ func (d *DB) RestoreTables(ctx context.Context, tables []RestoreTable, move Path
 		}
 		for _, key := range keys {
 			if _, err := tx.Exec(ctx, fmt.Sprintf("ALTER TABLE %s DROP CONSTRAINT %s", key.table, ident(key.name))); err != nil {
-				return fmt.Errorf("暂时移除外键 %s: %w", key.name, err)
+				return fmt.Errorf("temporarily drop foreign key %s: %w", key.name, err)
 			}
 		}
 		for _, name := range names {
 			if _, err := tx.Exec(ctx, "ALTER TABLE "+name+" DISABLE TRIGGER USER"); err != nil {
-				return fmt.Errorf("暂停触发器 %s: %w", name, err)
+				return fmt.Errorf("disable trigger %s: %w", name, err)
 			}
 		}
 		if len(names) > 0 {
 			if _, err := tx.Exec(ctx, "TRUNCATE "+strings.Join(names, ", ")); err != nil {
-				return fmt.Errorf("清空当前数据: %w", err)
+				return fmt.Errorf("clear current data: %w", err)
 			}
 		}
 		for _, table := range tables {
 			if err := copyIn(ctx, tx, table); err != nil {
-				return fmt.Errorf("恢复表 %s: %w", table.Name, err)
+				return fmt.Errorf("restore table %s: %w", table.Name, err)
 			}
 		}
 		if move.From != "" && (move.From != move.To || move.FromSeparator != move.ToSeparator) {
-			// Runs while triggers are still off so updated_at keeps the backup's value.
 			from := strings.TrimSuffix(move.From, move.FromSeparator) + move.FromSeparator
 			to := strings.TrimSuffix(move.To, move.ToSeparator) + move.ToSeparator
 			if _, err := tx.Exec(ctx, `
 UPDATE task_archives SET archive_path = $2 || replace(substr(archive_path, length($1) + 1), $3, $4)
 WHERE left(archive_path, length($1)) = $1`, from, to, move.FromSeparator, move.ToSeparator); err != nil {
-				return fmt.Errorf("改写归档包路径: %w", err)
+				return fmt.Errorf("rewrite archive package path: %w", err)
 			}
 		}
-		// Any non-terminal task that was not paused when backed up (for example,
-		// from an older backup) is forced into a manual pause so restoring onto a
-		// new host never resumes scanning targets on its own.
 		if _, err := tx.Exec(ctx, `
 UPDATE tasks
 SET paused = true,
@@ -268,16 +231,16 @@ SET paused = true,
 WHERE deleted_at IS NULL
   AND paused = false
   AND status NOT IN ('done', 'failed', 'timeout')`); err != nil {
-			return fmt.Errorf("暂停恢复后的未完成任务: %w", err)
+			return fmt.Errorf("pause unfinished tasks after restore: %w", err)
 		}
 		for _, key := range keys {
 			if _, err := tx.Exec(ctx, fmt.Sprintf("ALTER TABLE %s ADD CONSTRAINT %s %s", key.table, ident(key.name), key.definition)); err != nil {
-				return fmt.Errorf("恢复外键 %s: %w", key.name, err)
+				return fmt.Errorf("restore foreign key %s: %w", key.name, err)
 			}
 		}
 		for _, name := range names {
 			if _, err := tx.Exec(ctx, "ALTER TABLE "+name+" ENABLE TRIGGER USER"); err != nil {
-				return fmt.Errorf("恢复触发器 %s: %w", name, err)
+				return fmt.Errorf("restore trigger %s: %w", name, err)
 			}
 		}
 		if err := resetSequences(ctx, tx); err != nil {
@@ -320,13 +283,11 @@ func copyIn(ctx context.Context, tx pgx.Tx, table RestoreTable) error {
 		return err
 	}
 	if tag.RowsAffected() != table.Rows {
-		return fmt.Errorf("写入 %d 行，备份清单记录 %d 行", tag.RowsAffected(), table.Rows)
+		return fmt.Errorf("wrote %d rows, backup manifest recorded %d rows", tag.RowsAffected(), table.Rows)
 	}
 	return nil
 }
 
-// resetSequences moves every column-owned sequence past the restored maximum;
-// otherwise the next insert would collide with a restored primary key.
 func resetSequences(ctx context.Context, tx pgx.Tx) error {
 	rows, err := tx.Query(ctx, `
 SELECT c.relname::text, a.attname::text, s.seq
@@ -355,7 +316,7 @@ WHERE n.nspname = current_schema() AND c.relkind = 'r' AND s.seq IS NOT NULL`)
 	for _, item := range serials {
 		statement := fmt.Sprintf("SELECT setval($1, COALESCE((SELECT max(%s) FROM %s), 0) + 1, false)", ident(item.column), ident(item.table))
 		if _, err := tx.Exec(ctx, statement, item.sequence); err != nil {
-			return fmt.Errorf("重置序列 %s: %w", item.sequence, err)
+			return fmt.Errorf("reset sequence %s: %w", item.sequence, err)
 		}
 	}
 	return nil

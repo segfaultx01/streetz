@@ -11,8 +11,6 @@ import (
 	"time"
 )
 
-// TestDeleteFinding verifies删除漏洞 removes both the findings row and its
-// originating exploration node (kind='finding').
 func TestDeleteFinding(t *testing.T) {
 	d, err := Open(testDSN(t))
 	if err != nil {
@@ -20,19 +18,18 @@ func TestDeleteFinding(t *testing.T) {
 	}
 	defer d.Close()
 
-	tk, err := d.CreateTask("删除漏洞测试", "目标", nil, 0, 0)
+	tk, err := d.CreateTask("Delete finding test", "Goal", nil, 0, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer d.DeleteTask(tk.ID)
 
-	// seed a finding node in the task's exploration graph, then a findings row on it
 	es := d.Exploration(tk.ExplorationID)
 	nodeID, err := es.AddNode(KindFinding, map[string]any{"summary": "x", "severity": "high"}, 5, "confirmed", "worker", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	fid, err := d.AddFinding(tk.ID, nodeID, "XSS", "反射型 XSS", "high", "summary", "poc", "worker", nil)
+	fid, err := d.AddFinding(tk.ID, nodeID, "XSS", "Reflected XSS", "high", "summary", "poc", "worker", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,15 +50,11 @@ func TestDeleteFinding(t *testing.T) {
 		t.Fatalf("originating finding node should be deleted, still %d", cnt)
 	}
 
-	// deleting a non-existent finding is a no-op (0 rows), not an error
 	if n, err := d.DeleteFinding(fid); err != nil || n != 0 {
 		t.Fatalf("re-delete: want (0,nil), got (%d,%v)", n, err)
 	}
 }
 
-// TestFindingsPageAndStats exercises ListFindingsPage (filter/sort/paging) and
-// FindingStats against the live dev PG. It tags its rows with a unique vulnclass
-// so assertions are isolated from any pre-existing data, and cleans up after.
 func TestFindingsPageAndStats(t *testing.T) {
 	d, err := Open(testDSN(t))
 	if err != nil {
@@ -70,17 +63,14 @@ func TestFindingsPageAndStats(t *testing.T) {
 	defer d.Close()
 
 	const vc = "__test_vc_pagination__"
-	// clean any leftovers from a prior aborted run, and clean up on exit
 	cleanup := func() { _, _ = d.Exec(`DELETE FROM findings WHERE vulnclass=$1`, vc) }
 	cleanup()
 	defer cleanup()
 
-	// Seed 6 findings under the marker vulnclass: 1 critical, 3 high, 2 low; 2 pending.
-	// The critical row carries a name to verify round-trip.
 	seed := []struct {
 		sev, status, name string
 	}{
-		{"critical", "pending", "严重漏洞标题"},
+		{"critical", "pending", "Critical finding title"},
 		{"high", "resolved", ""},
 		{"high", "resolved", ""},
 		{"high", "pending", ""},
@@ -99,7 +89,6 @@ func TestFindingsPageAndStats(t *testing.T) {
 		ids = append(ids, id)
 	}
 
-	// Filter by our vulnclass → exactly the 6 seeded rows, paged 2 per page.
 	p1, total, err := d.ListFindingsPage(FindingFilter{VulnClass: vc, Sort: "severity"}, 1, 2)
 	if err != nil {
 		t.Fatal(err)
@@ -110,18 +99,16 @@ func TestFindingsPageAndStats(t *testing.T) {
 	if len(p1) != 2 {
 		t.Fatalf("page1 size: want 2, got %d", len(p1))
 	}
-	// severity sort → critical first (with its name round-tripped), then high.
 	if p1[0].Severity != "critical" {
 		t.Fatalf("severity sort: want critical first, got %q", p1[0].Severity)
 	}
-	if p1[0].Name != "严重漏洞标题" {
-		t.Fatalf("name round-trip: want 严重漏洞标题, got %q", p1[0].Name)
+	if p1[0].Name != "Critical finding title" {
+		t.Fatalf("name round-trip: want Critical finding title, got %q", p1[0].Name)
 	}
 	if p1[1].Severity != "high" {
 		t.Fatalf("severity sort: want high second, got %q", p1[1].Severity)
 	}
 
-	// Combined filter: vulnclass + status=pending → 2 rows.
 	pend, total, err := d.ListFindingsPage(FindingFilter{VulnClass: vc, Status: FindingPending}, 1, 50)
 	if err != nil {
 		t.Fatal(err)
@@ -130,7 +117,6 @@ func TestFindingsPageAndStats(t *testing.T) {
 		t.Fatalf("pending filter: want 2/2, got %d/%d", total, len(pend))
 	}
 
-	// Combined filter: vulnclass + severity=high → 3 rows.
 	_, total, err = d.ListFindingsPage(FindingFilter{VulnClass: vc, Severity: "high"}, 1, 50)
 	if err != nil {
 		t.Fatal(err)
@@ -139,8 +125,6 @@ func TestFindingsPageAndStats(t *testing.T) {
 		t.Fatalf("high filter: want 3, got %d", total)
 	}
 
-	// Stats: whole-table, so assert our contribution is reflected (>=) and the
-	// marker vulnclass is present.
 	st, err := d.FindingStats()
 	if err != nil {
 		t.Fatal(err)
@@ -155,22 +139,20 @@ func TestFindingsPageAndStats(t *testing.T) {
 		t.Fatalf("stats vulnclasses missing %q", vc)
 	}
 
-	// GetFinding: single-row fetch round-trips id/name/severity.
 	one, err := d.GetFinding(ids[0])
 	if err != nil {
 		t.Fatal(err)
 	}
-	if one == nil || one.ID != ids[0] || one.Severity != "critical" || one.Name != "严重漏洞标题" {
+	if one == nil || one.ID != ids[0] || one.Severity != "critical" || one.Name != "Critical finding title" {
 		t.Fatalf("GetFinding mismatch: %+v", one)
 	}
 	if one.Report != "" {
 		t.Fatalf("new finding report should be empty, got %q", one.Report)
 	}
-	// report column round-trips through GetFinding.
-	if _, err := d.Exec(`UPDATE findings SET report=$1 WHERE id=$2`, "# 报告\n正文", ids[0]); err != nil {
+	if _, err := d.Exec(`UPDATE findings SET report=$1 WHERE id=$2`, "# Report\nBody", ids[0]); err != nil {
 		t.Fatal(err)
 	}
-	if one, _ = d.GetFinding(ids[0]); one.Report != "# 报告\n正文" {
+	if one, _ = d.GetFinding(ids[0]); one.Report != "# Report\nBody" {
 		t.Fatalf("report not read back: %q", one.Report)
 	}
 	for _, test := range []struct {
@@ -178,10 +160,10 @@ func TestFindingsPageAndStats(t *testing.T) {
 		query string
 		want  int
 	}{
-		{name: "name", query: "严重漏洞标题", want: 1},
+		{name: "name", query: "Critical finding title", want: 1},
 		{name: "summary", query: "summary", want: 6},
 		{name: "evidence", query: "poc", want: 6},
-		{name: "report", query: "正文", want: 1},
+		{name: "report", query: "Body", want: 1},
 		{name: "case insensitive vulnclass", query: strings.ToUpper(vc), want: 6},
 	} {
 		t.Run("query_"+test.name, func(t *testing.T) {
@@ -204,7 +186,6 @@ func TestFindingsPageAndStats(t *testing.T) {
 		t.Fatalf("GetFinding(-1): want nil,nil got %+v,%v", miss, err)
 	}
 
-	// SetFindingSeverity: standalone row updates; 0 rows for unknown id.
 	if n, err := d.SetFindingSeverity(ids[0], "high"); err != nil || n != 1 {
 		t.Fatalf("SetFindingSeverity: want 1,nil got %d,%v", n, err)
 	}
@@ -314,8 +295,6 @@ func TestFindingGroupsAndUnassignedPaging(t *testing.T) {
 		t.Fatalf("query-filtered groups: %+v groups=%d findings=%d err=%v",
 			matchedGroups, matchedGroupTotal, matchedFindingTotal, err)
 	}
-	// Retained findings from deleted tasks join the same bucket as findings that
-	// were created without any task.
 	if err := d.DeleteTask(taskB.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -440,13 +419,13 @@ func TestAddFindingFollowUpIntent(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	auditInput := Activity{Worker: "system", Kind: "text", Summary: "人工提交漏洞深入利用意图", Detail: "验证可利用性并形成证据链"}
-	intentID, audit, err := store.AddFindingFollowUpIntent(findingID, findingNodeID, "验证可利用性并形成证据链", auditInput)
+	auditInput := Activity{Worker: "system", Kind: "text", Summary: "Manually submitted intent for deep vulnerability exploitation", Detail: "Verify exploitability and build an evidence chain"}
+	intentID, audit, err := store.AddFindingFollowUpIntent(findingID, findingNodeID, "Verify exploitability and build an evidence chain", auditInput)
 	if err != nil {
 		t.Fatal(err)
 	}
-	secondID, _, err := store.AddFindingFollowUpIntent(findingID, findingNodeID, "从另一条路径深入", Activity{
-		Worker: "system", Kind: "text", Summary: "人工提交漏洞深入利用意图", Detail: "从另一条路径深入",
+	secondID, _, err := store.AddFindingFollowUpIntent(findingID, findingNodeID, "Explore deeper along another path", Activity{
+		Worker: "system", Kind: "text", Summary: "Manually submitted intent for deep vulnerability exploitation", Detail: "Explore deeper along another path",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -519,8 +498,6 @@ func TestAddFindingFollowUpIntent(t *testing.T) {
 	}
 }
 
-// TestDeleteFindings exercises bulk deletion by explicit ids, by FindingFilter,
-// and atomic rollback on task archive state conflicts.
 func TestDeleteFindings(t *testing.T) {
 	d, err := Open(testDSN(t))
 	if err != nil {
@@ -529,7 +506,7 @@ func TestDeleteFindings(t *testing.T) {
 	defer d.Close()
 
 	marker := fmt.Sprintf("__bulk_delete_%d__", time.Now().UnixNano())
-	tk, err := d.CreateTask("批量清理测试", "目标", nil, 0, 0)
+	tk, err := d.CreateTask("Batch cleanup test", "Goal", nil, 0, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -576,7 +553,6 @@ func TestDeleteFindings(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 1. Delete by explicit ids (with duplicate and missing id).
 	n, err := d.DeleteFindings(context.Background(), FindingFilter{}, []int64{f1, f1, 999999999})
 	if err != nil {
 		t.Fatalf("DeleteFindings(ids): %v", err)
@@ -597,7 +573,6 @@ func TestDeleteFindings(t *testing.T) {
 		t.Fatalf("intent node should remain, got %d", cnt)
 	}
 
-	// 2. Delete by FindingFilter (status=false_positive + unique marker).
 	n, err = d.DeleteFindings(context.Background(), FindingFilter{VulnClass: marker, Status: FindingFalsePositive}, nil)
 	if err != nil {
 		t.Fatalf("DeleteFindings(filtered): %v", err)
@@ -613,7 +588,6 @@ func TestDeleteFindings(t *testing.T) {
 		t.Fatalf("node2 should be deleted, got %d", cnt)
 	}
 
-	// 3. Delete unassigned historical finding via TaskID=FindingUnassignedTask.
 	n, err = d.DeleteFindings(context.Background(), FindingFilter{VulnClass: marker, TaskID: FindingUnassignedTask}, nil)
 	if err != nil {
 		t.Fatalf("DeleteFindings(unassigned): %v", err)
@@ -625,12 +599,10 @@ func TestDeleteFindings(t *testing.T) {
 		t.Fatalf("fOrphan should be deleted")
 	}
 
-	// fKeep must remain untouched.
 	if got, _ := d.GetFinding(fKeep); got == nil {
 		t.Fatalf("fKeep should remain")
 	}
 
-	// 4. Task in archive/soft-deleted state must fail atomically with ErrTaskArchiveState.
 	if _, err := d.Exec(`UPDATE tasks SET deleted_at=now() WHERE id=$1`, tk.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -678,7 +650,7 @@ func TestFindingRemarkAndManualEdit(t *testing.T) {
 		t.Fatalf("AddFinding: %v", err)
 	}
 
-	if n, err := d.SetFindingRemark(fid, "  已人工复核，需要内网 Cookie  "); err != nil || n != 1 {
+	if n, err := d.SetFindingRemark(fid, "  Manually reviewed, requires intranet Cookie  "); err != nil || n != 1 {
 		t.Fatalf("SetFindingRemark: n=%d err=%v", n, err)
 	}
 	if n, err := d.SetFindingSummary(fid, "updated summary"); err != nil || n != 1 {
@@ -687,7 +659,7 @@ func TestFindingRemarkAndManualEdit(t *testing.T) {
 	if n, err := d.SetFindingEvidence(fid, "GET /admin HTTP/1.1"); err != nil || n != 1 {
 		t.Fatalf("SetFindingEvidence: n=%d err=%v", n, err)
 	}
-	if n, err := d.SetFindingReport(fid, "## 手工报告\n已确认"); err != nil || n != 1 {
+	if n, err := d.SetFindingReport(fid, "## Manual report\nConfirmed"); err != nil || n != 1 {
 		t.Fatalf("SetFindingReport: n=%d err=%v", n, err)
 	}
 
@@ -695,17 +667,15 @@ func TestFindingRemarkAndManualEdit(t *testing.T) {
 	if err != nil || got == nil {
 		t.Fatalf("GetFinding: got=%+v err=%v", got, err)
 	}
-	if got.Remark != "已人工复核，需要内网 Cookie" || got.Summary != "updated summary" || got.Evidence != "GET /admin HTTP/1.1" || got.Report != "## 手工报告\n已确认" {
+	if got.Remark != "Manually reviewed, requires intranet Cookie" || got.Summary != "updated summary" || got.Evidence != "GET /admin HTTP/1.1" || got.Report != "## Manual report\nConfirmed" {
 		t.Fatalf("unexpected updated finding: %+v", got)
 	}
 
-	// Search must match remark.
-	matches, total, err := d.ListFindingsPage(FindingFilter{VulnClass: vc, Query: "内网 Cookie"}, 1, 20)
+	matches, total, err := d.ListFindingsPage(FindingFilter{VulnClass: vc, Query: "intranet Cookie"}, 1, 20)
 	if err != nil || total != 1 || len(matches) != 1 || matches[0].ID != fid || matches[0].Remark != got.Remark {
 		t.Fatalf("search by remark failed: matches=%+v total=%d err=%v", matches, total, err)
 	}
 
-	// Per-task metadata must expose remark and updated evidence.
 	meta, err := d.FindingMetaByNodeID(tk.ID)
 	if err != nil {
 		t.Fatalf("FindingMetaByNodeID: %v", err)
@@ -714,8 +684,7 @@ func TestFindingRemarkAndManualEdit(t *testing.T) {
 		t.Fatalf("FindingMetaByNodeID mismatch: %+v", m)
 	}
 
-	// Over-limit remark must be rejected without modifying stored value.
-	tooLong := strings.Repeat("备", MaxFindingRemarkRunes+1)
+	tooLong := strings.Repeat("n", MaxFindingRemarkRunes+1)
 	if _, err := d.SetFindingRemark(fid, tooLong); err == nil {
 		t.Fatal("expected over-limit remark to fail")
 	}
@@ -724,7 +693,6 @@ func TestFindingRemarkAndManualEdit(t *testing.T) {
 		t.Fatalf("remark mutated on error: %q", afterErr.Remark)
 	}
 
-	// Clearing remark to empty string must succeed.
 	if n, err := d.SetFindingRemark(fid, "   "); err != nil || n != 1 {
 		t.Fatalf("clear remark: n=%d err=%v", n, err)
 	}
@@ -733,7 +701,6 @@ func TestFindingRemarkAndManualEdit(t *testing.T) {
 		t.Fatalf("expected empty remark, got %q", cleared.Remark)
 	}
 
-	// Unknown IDs return 0 affected rows.
 	if n, err := d.SetFindingRemark(-1, "x"); err != nil || n != 0 {
 		t.Fatalf("SetFindingRemark(-1): n=%d err=%v", n, err)
 	}

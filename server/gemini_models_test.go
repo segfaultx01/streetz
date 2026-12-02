@@ -44,7 +44,6 @@ func TestGeminiModelListAndConnectionEndpoints(t *testing.T) {
 	s := &Server{}
 
 	t.Run("models", func(t *testing.T) {
-		// Bare URL without /v1beta should auto-append /v1beta and filter to generateContent models.
 		payload, _ := json.Marshal(map[string]any{
 			"provider": "gemini",
 			"base_url": upstream.URL,

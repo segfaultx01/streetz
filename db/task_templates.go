@@ -23,8 +23,6 @@ var (
 	ErrTaskTemplateNotFound     = errors.New("task template not found")
 )
 
-// TaskTemplate is a reusable task preset (description/goal + optional remark,
-// worker count, category, and task-level intercept/allow rules).
 type TaskTemplate struct {
 	ID             int64                    `json:"id"`
 	Name           string                   `json:"name"`
@@ -39,7 +37,6 @@ type TaskTemplate struct {
 	UpdatedAt      time.Time                `json:"updated_at"`
 }
 
-// TaskTemplateInput is the create/update payload after normalization.
 type TaskTemplateInput struct {
 	Name           string
 	Description    string
@@ -50,9 +47,6 @@ type TaskTemplateInput struct {
 	WorkerCount    int
 }
 
-// TaskTemplatePatch changes only fields flagged as set. Name/Description/Goal use
-// non-nil pointers; CategoryID/InterceptRules use explicit Set flags (so a nil
-// CategoryID can mean "clear" when SetCategoryID is true).
 type TaskTemplatePatch struct {
 	Name              *string
 	Description       *string
@@ -85,8 +79,6 @@ func scanTaskTemplate(row interface{ Scan(...any) error }) (TaskTemplate, error)
 	return t, nil
 }
 
-// marshalTemplateRules serializes a template's rule snapshot to JSONB text,
-// always producing a JSON array (never null).
 func marshalTemplateRules(rules []TaskInterceptRuleInput) ([]byte, error) {
 	if rules == nil {
 		rules = []TaskInterceptRuleInput{}
@@ -94,10 +86,8 @@ func marshalTemplateRules(rules []TaskInterceptRuleInput) ([]byte, error) {
 	return json.Marshal(rules)
 }
 
-// taskTemplateName normalizes display whitespace while preserving the user's case.
 func taskTemplateName(name string) string { return strings.Join(strings.Fields(name), " ") }
 
-// taskTemplateNKey is the case-insensitive identity used by the unique index.
 func taskTemplateNKey(name string) string { return strings.ToLower(taskTemplateName(name)) }
 
 func normalizeTaskTemplateInput(in TaskTemplateInput) (TaskTemplateInput, string, error) {
@@ -119,8 +109,6 @@ func normalizeTaskTemplateInput(in TaskTemplateInput) (TaskTemplateInput, string
 		return in, "", fmt.Errorf("%w: goal exceeds %d characters", ErrTaskTemplateInvalid, MaxTaskTemplateTextRunes)
 	}
 	in.Remark = strings.TrimSpace(in.Remark)
-	// Keep template remarks within the same shared limit as task remarks so
-	// applying a template cannot produce a rejected create-task payload.
 	if utf8.RuneCountInString(in.Remark) > MaxTaskRemarkRunes {
 		return in, "", fmt.Errorf("%w: remark exceeds %d characters", ErrTaskTemplateInvalid, MaxTaskRemarkRunes)
 	}
@@ -190,7 +178,6 @@ func taskTemplateUniqueViolation(err error) bool {
 	return errors.As(err, &pgErr) && pgErr.Code == "23505"
 }
 
-// CreateTaskTemplate inserts one globally reusable preset.
 func (d *DB) CreateTaskTemplate(in TaskTemplateInput) (*TaskTemplate, error) {
 	in, nkey, err := normalizeTaskTemplateInput(in)
 	if err != nil {
@@ -214,7 +201,6 @@ RETURNING `+taskTemplateCols, in.Name, nkey, in.Description, in.Goal, in.Remark,
 	return &t, nil
 }
 
-// ListTaskTemplates returns the most recently maintained templates first.
 func (d *DB) ListTaskTemplates() ([]*TaskTemplate, error) {
 	rows, err := d.Query(`SELECT ` + taskTemplateCols + ` FROM task_templates ORDER BY updated_at DESC, id DESC`)
 	if err != nil {
@@ -232,7 +218,6 @@ func (d *DB) ListTaskTemplates() ([]*TaskTemplate, error) {
 	return out, rows.Err()
 }
 
-// GetTaskTemplate returns nil when id does not exist.
 func (d *DB) GetTaskTemplate(id int64) (*TaskTemplate, error) {
 	t, err := scanTaskTemplate(d.QueryRow(`SELECT `+taskTemplateCols+` FROM task_templates WHERE id=$1`, id))
 	if err == sql.ErrNoRows {
@@ -244,7 +229,6 @@ func (d *DB) GetTaskTemplate(id int64) (*TaskTemplate, error) {
 	return &t, nil
 }
 
-// UpdateTaskTemplate replaces the editable fields of one preset.
 func (d *DB) UpdateTaskTemplate(id int64, in TaskTemplateInput) (*TaskTemplate, error) {
 	in, _, err := normalizeTaskTemplateInput(in)
 	if err != nil {
@@ -256,9 +240,6 @@ func (d *DB) UpdateTaskTemplate(id int64, in TaskTemplateInput) (*TaskTemplate, 
 	})
 }
 
-// PatchTaskTemplate atomically changes only the supplied fields. Keeping the
-// merge in one UPDATE prevents concurrent disjoint PATCH requests from losing
-// each other's changes.
 func (d *DB) PatchTaskTemplate(id int64, patch TaskTemplatePatch) (*TaskTemplate, error) {
 	patch, nkey, err := normalizeTaskTemplatePatch(patch)
 	if err != nil {
@@ -300,7 +281,6 @@ RETURNING `+taskTemplateCols,
 	return &t, nil
 }
 
-// DeleteTaskTemplate deletes one preset and reports whether it existed.
 func (d *DB) DeleteTaskTemplate(id int64) (bool, error) {
 	result, err := d.Exec(`DELETE FROM task_templates WHERE id=$1`, id)
 	if err != nil {

@@ -29,31 +29,31 @@ func (p *autoTitleProvider) Stream(context.Context, llm.CompletionRequest) iter.
 }
 
 func TestGenerateAutoTitleCleansResponse(t *testing.T) {
-	long := strings.Repeat("很长", 30)
-	p := &autoTitleProvider{reply: "\n\"标题：" + long + "\"\n第二行"}
-	got, err := GenerateAutoTitle(t.Context(), p, "用户希望整理项目设置")
+	long := strings.Repeat("very long", 30)
+	p := &autoTitleProvider{reply: "\n\"Title:" + long + "\"\nSecond line"}
+	got, err := GenerateAutoTitle(t.Context(), p, "User wants to organize project settings")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.ContainsAny(got, "\r\n") || strings.Contains(got, "标题：") || strings.HasPrefix(got, "\"") || len([]rune(got)) > 40 {
+	if strings.ContainsAny(got, "\r\n") || strings.Contains(got, "Title:") || strings.HasPrefix(got, "\"") || len([]rune(got)) > 40 {
 		t.Fatalf("unclean title %q", got)
 	}
 	if p.req.Thinking != "disabled" || p.req.MaxTokens != 96 || len(p.req.Tools) != 0 {
 		t.Fatalf("request options: %+v", p.req)
 	}
 
-	quoted := &autoTitleProvider{reply: `标题："整理项目设置"`}
-	got, err = GenerateAutoTitle(t.Context(), quoted, "整理项目设置")
+	quoted := &autoTitleProvider{reply: `Title: "Organize project settings"`}
+	got, err = GenerateAutoTitle(t.Context(), quoted, "Organize project settings")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got != "整理项目设置" {
+	if got != "Organize project settings" {
 		t.Fatalf("nested quote/prefix cleanup: got %q", got)
 	}
 }
 
 func TestGenerateAutoTitleProviderError(t *testing.T) {
-	_, err := GenerateAutoTitle(t.Context(), &autoTitleProvider{err: errors.New("boom")}, "内容")
+	_, err := GenerateAutoTitle(t.Context(), &autoTitleProvider{err: errors.New("boom")}, "Content")
 	if err == nil {
 		t.Fatal("expected provider error")
 	}

@@ -36,7 +36,7 @@ func writeFindingsEvidenceZip(out io.Writer, findings []*db.DBFinding, stage str
 }
 
 func writeFindingsZipEntries(zw *zip.Writer, findings []*db.DBFinding, stage string, now time.Time, workspaceDir string) error {
-	store := evidence.New(nil, nil, stage) // private export copy; not subject to GC
+	store := evidence.New(nil, nil, stage)
 	used := map[string]int{}
 	evidencePaths := map[string]bool{}
 	for _, f := range findings {
@@ -135,8 +135,6 @@ func buildFindingsEvidenceZip(path string, findings []*db.DBFinding, stage strin
 	if err := errors.Join(writeErr, syncErr, closeErr); err != nil {
 		return err
 	}
-	// Re-read every compressed entry to validate the finished ZIP, including CRCs,
-	// before the caller starts an HTTP download response.
 	archive, err := zip.OpenReader(path)
 	if err != nil {
 		return err
@@ -192,7 +190,6 @@ func prepareFindingExportReport(markdown string, findingID int64, workspaceDir s
 			screenshots = append(screenshots, exportedScreenshot{ReportPath: raw, ArchivePath: archivePath, SourcePath: source, CapturedAt: info.ModTime().Format("2006-01-02 15:04:05")})
 			seen[archivePath] = true
 		}
-		// Preserve the original alt text and only replace the image URL.
 		out.WriteString(markdown[match[0]:match[4]])
 		out.WriteString(archivePath)
 		out.WriteString(markdown[match[5]:match[1]])

@@ -12,14 +12,13 @@ func TestExplorationFlow(t *testing.T) {
 	}
 	defer d.Close()
 
-	expID, err := d.CreateExploration("test", "拿下测试目标")
+	expID, err := d.CreateExploration("test", "Compromise test target")
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer d.Exec(`DELETE FROM explorations WHERE id=$1`, expID) // cascades nodes/edges/activity
+	defer d.Exec(`DELETE FROM explorations WHERE id=$1`, expID)
 	es := d.Exploration(expID)
 
-	// goal node + two intents
 	goal, err := es.AddGoal(map[string]any{"text": "getadmin", "vulnclass": "authz"}, "human")
 	if err != nil {
 		t.Fatal(err)
@@ -32,7 +31,6 @@ func TestExplorationFlow(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// frontier ordered by priority desc → i2(8) before i1(5)
 	fr, err := es.Frontier(10)
 	if err != nil {
 		t.Fatal(err)
@@ -41,7 +39,6 @@ func TestExplorationFlow(t *testing.T) {
 		t.Fatalf("frontier order wrong: %+v", fr)
 	}
 
-	// atomic claim: first wins, second on same id fails
 	ok, err := es.ClaimIntent(i2, "worker-1")
 	if err != nil || !ok {
 		t.Fatalf("claim i2: ok=%v err=%v", ok, err)
@@ -51,7 +48,6 @@ func TestExplorationFlow(t *testing.T) {
 		t.Fatalf("double-claim should fail")
 	}
 
-	// finding yields from intent, proves goal
 	find, err := es.AddNode("finding", map[string]any{"vulnclass": "idor", "severity": "high"}, 9, "confirmed", "worker-1", nil)
 	if err != nil {
 		t.Fatal(err)
@@ -66,9 +62,6 @@ func TestExplorationFlow(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// lineage: ancestors of the finding traced backward — here {i2, find} joined by
-	// the yields edge. The proves→goal edge is DOWNSTREAM (goal must be excluded),
-	// and the unrelated intent i1 is not on any path to the finding (excluded too).
 	lnNodes, lnEdges, err := es.FindingLineage(find)
 	if err != nil {
 		t.Fatal(err)
@@ -87,7 +80,6 @@ func TestExplorationFlow(t *testing.T) {
 		t.Fatalf("lineage edges: want i2-yields->find, got %+v", lnEdges)
 	}
 
-	// activity poll by id cursor
 	id1, err := es.AppendActivity(Activity{Worker: "worker-1", Kind: "tool_use", Tool: "Bash", Summary: "ran curl", Detail: "full output"})
 	if err != nil {
 		t.Fatal(err)
@@ -103,13 +95,11 @@ func TestExplorationFlow(t *testing.T) {
 	if det != "full output" {
 		t.Fatalf("detail want 'full output', got %q", det)
 	}
-	// incremental: nothing new after cursor
 	items2, _, _ := es.ActivityList(nil, cursor, 100)
 	if len(items2) != 0 {
 		t.Fatalf("incremental poll should be empty, got %d", len(items2))
 	}
 
-	// stats
 	st, _ := es.Stats()
 	if st["intent"] != 2 || st["goal"] != 1 || st["finding"] != 1 {
 		t.Fatalf("stats: %+v", st)
@@ -247,8 +237,6 @@ func TestIntentPauseResumeAndCancelCleanup(t *testing.T) {
 	assertCount(`SELECT COUNT(*) FROM assets WHERE id=$1`, 1, assetID)
 }
 
-// TestNodesPageQueryMatchesID verifies the 播报板 search filters on node id (both
-// the bare number and the「#id」form the UI shows) in addition to payload/origin.
 func TestNodesPageQueryMatchesID(t *testing.T) {
 	d, err := Open(testDSN(t))
 	if err != nil {
@@ -256,7 +244,7 @@ func TestNodesPageQueryMatchesID(t *testing.T) {
 	}
 	defer d.Close()
 
-	expID, err := d.CreateExploration("test", "id 搜索")
+	expID, err := d.CreateExploration("test", "id search")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -287,7 +275,6 @@ func TestNodesPageQueryMatchesID(t *testing.T) {
 	onlyTarget("hash id", "#"+fmt.Sprint(target))
 	onlyTarget("payload still works", "needle-alpha")
 
-	// A non-matching numeric id returns nothing (and does not accidentally match other).
 	if nodes, total, err := es.NodesPage(NodeFilter{Query: fmt.Sprint(target + other + 1000)}, 1, 50); err != nil {
 		t.Fatal(err)
 	} else if total != 0 || len(nodes) != 0 {

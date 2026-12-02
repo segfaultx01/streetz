@@ -6,8 +6,6 @@ import (
 	"sync"
 )
 
-// taskWorkerPool owns the desired plan and all live loops, including retirees.
-// A slot name is never reused until its previous loop has fully settled its work.
 type taskWorkerPool struct {
 	mu      sync.Mutex
 	runtime *taskRuntime
@@ -20,7 +18,7 @@ type workerSlotRuntime struct {
 	pool    *taskWorkerPool
 	slot    WorkerSlot
 	idleCtx context.Context
-	retire  context.CancelFunc // stops claiming/sleeping, never cancels Execute
+	retire  context.CancelFunc
 }
 
 func (e *Engine) desiredWorkerSlots(t *Task) []WorkerSlot {
@@ -32,8 +30,6 @@ func (e *Engine) desiredWorkerSlots(t *Task) []WorkerSlot {
 	return slots
 }
 
-// ReconcileWorkers applies the latest persisted settings without restarting a task.
-// Claims and retirement share the pool lock, so no retired slot takes new work.
 func (e *Engine) ReconcileWorkers(t *Task) {
 	e.deleteMu.RLock()
 	defer e.deleteMu.RUnlock()
@@ -42,7 +38,7 @@ func (e *Engine) ReconcileWorkers(t *Task) {
 	}
 	value, ok := e.workerPools.Load(t.ID)
 	if !ok {
-		return // queued/not started: Run will read the latest configuration
+		return
 	}
 	pool := value.(*taskWorkerPool)
 	pool.mu.Lock()
@@ -67,8 +63,6 @@ func (e *Engine) ReconcileWorkers(t *Task) {
 	}
 }
 
-// ReconcileDefaultWorkers is called after a global workers/pool save. Explicit
-// task overrides keep both their concurrency and legacy task-router profiles.
 func (e *Engine) ReconcileDefaultWorkers() {
 	e.workerPools.Range(func(_, value any) bool {
 		t := value.(*taskWorkerPool).task
@@ -79,8 +73,6 @@ func (e *Engine) ReconcileDefaultWorkers() {
 	})
 }
 
-// WorkerCounts distinguishes live pool loops (including draining workers) from
-// the effective configured target. Neither count is the number of busy intents.
 func (e *Engine) WorkerCounts(t *Task) (actual, target int) {
 	if value, ok := e.workerPools.Load(t.ID); ok {
 		pool := value.(*taskWorkerPool)
@@ -91,14 +83,10 @@ func (e *Engine) WorkerCounts(t *Task) (actual, target int) {
 	return 0, len(e.desiredWorkerSlots(t))
 }
 
-// Caller holds deleteMu.RLock and pool.mu. The delete barrier protects wg.Add
-// from StopTask.Wait, including replacements started as a retiree exits.
 func (e *Engine) startWorkerSlotLocked(pool *taskWorkerPool, slot WorkerSlot) {
 	idleCtx, retire := context.WithCancel(pool.runtime.ctx)
 	loop := &workerSlotRuntime{pool: pool, slot: slot, idleCtx: idleCtx, retire: retire}
 	pool.loops[slot.Name] = loop
-	// Publish a fresh immutable routing snapshot. Retired slot routes remain
-	// available for human continuation of paused intents until the name is reused.
 	plan := make(map[string]int64)
 	if old, ok := e.slotPlans.Load(pool.task.ID); ok {
 		for name, profile := range old.(map[string]int64) {

@@ -74,12 +74,11 @@ func TestIdentityAcrossRoutes(t *testing.T) {
 							t.Error(err)
 							return
 						}
-						conn.Close() // Deterministic EOF, causing the SDK-compatible retry.
+						conn.Close()
 						return
 					}
 					req := r.Clone(r.Context())
 					req.RequestURI = ""
-					// A forwarding proxy must preserve absence, like ARTEX's sink.
 					if _, present := req.Header["User-Agent"]; !present {
 						req.Header.Set("User-Agent", "")
 					}

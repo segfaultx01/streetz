@@ -2,10 +2,6 @@ package db
 
 import "fmt"
 
-// DiscardOpenIntent compensates a follow-up creation when task admission fails.
-// The task execution gate must still be held by the caller, so the intent cannot
-// be claimed between this check and deletion. Edges and anchors cascade with the
-// node; activity is deleted explicitly because its node FK otherwise becomes NULL.
 func (s *ExplorationStore) DiscardOpenIntent(id int64) error {
 	tx, err := s.db.Begin()
 	if err != nil {

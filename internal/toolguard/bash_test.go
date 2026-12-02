@@ -78,7 +78,6 @@ func TestBashBackground(t *testing.T) {
 	if info, done := mgr.Wait(context.Background(), id, 5*time.Second); !done || info.Status != actool.TaskKilled {
 		t.Fatalf("TaskStop did not stop helper: %+v", info)
 	}
-	// A stopped shell would otherwise write this file after its sleep.
 	time.Sleep(2200 * time.Millisecond)
 	if _, err := os.Stat(filepath.Join(tc.WorkingDir, "survived")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("TaskStop left the inner shell running: stat = %v", err)

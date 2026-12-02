@@ -22,9 +22,6 @@ const (
 	outputLimitNote   = "\n\n[output truncated at capture limit]"
 )
 
-// The SDK's task manager only accepts a shell command, not an exec hook. Its
-// shell execs this binary in a lightweight helper mode, keeping the manager's
-// task ID, streaming output, notifications, and cancellation semantics.
 func runGuardedBashBackground(tc *actool.ToolContext, cfg Config, command string, timeout time.Duration) (actool.Result, error) {
 	exe, err := os.Executable()
 	if err != nil {
@@ -37,7 +34,6 @@ func runGuardedBashBackground(tc *actool.ToolContext, cfg Config, command string
 		scope.CloseFD()
 	}
 	env := append([]string{}, tc.Env...)
-	// Pass the command as data, not shell syntax in the trampoline.
 	env = append(env, backgroundExe+"="+exe, backgroundCommand+"="+command,
 		backgroundTimeout+"="+timeout.String(), backgroundCgroup+"="+dir,
 		EnvToolMemoryLimitMB+"="+strconv.Itoa(cfg.MemoryLimitMB),
@@ -64,8 +60,6 @@ func runGuardedBashBackground(tc *actool.ToolContext, cfg Config, command string
 	mgr.Background(t.ID)
 	if scope != nil {
 		go func(id string) {
-			// The helper might be SIGKILLed by TaskStop; its parent therefore
-			// owns the scope and cleans it up after the task exits.
 			_, done := mgr.Wait(context.Background(), id, timeout)
 			if !done {
 				_, done = mgr.Wait(context.Background(), id, 5*time.Second)
@@ -81,8 +75,6 @@ func runGuardedBashBackground(tc *actool.ToolContext, cfg Config, command string
 		t.ID, t.OutputPath, t.ID)), nil
 }
 
-// BackgroundHelper handles the internal helper invocation before normal app
-// startup. The helper uses the task manager's cwd, environment, and output file.
 func BackgroundHelper(args []string) (exitCode int, handled bool) {
 	if len(args) != 1 || args[0] != backgroundArg {
 		return 0, false
@@ -97,14 +89,14 @@ func BackgroundHelper(args []string) (exitCode int, handled bool) {
 		return 1, true
 	}
 	cfg := FromEnv()
-	cfg.MaxOutputBytes -= 4096 // leave room for the error note below norma's task-file cap
+	cfg.MaxOutputBytes -= 4096
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	shell, flags := platformShellCmd()
 	cmd := exec.Command(shell, append(flags, command)...)
 	group := os.Getpid()
 	if runtime.GOOS == "windows" {
-		group = 0 // Windows terminates the process tree by PID, without a Unix group.
+		group = 0
 	}
 	res := run(ctx, cfg, cmd, openCgroupScope(dir), group, os.Stdout)
 	if res.OutputTruncated {

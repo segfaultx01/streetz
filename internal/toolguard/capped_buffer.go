@@ -5,8 +5,6 @@ import (
 	"io"
 )
 
-// outputCapture keeps the first limit bytes and discards overflow. With a
-// streaming sink it forwards that bounded prefix without buffering it in RAM.
 type outputCapture struct {
 	buf       bytes.Buffer
 	writer    io.Writer

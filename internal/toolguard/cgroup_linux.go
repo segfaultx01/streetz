@@ -24,8 +24,6 @@ var (
 	cgScopeCounter  atomic.Uint64
 )
 
-// CgroupV2Available reports whether the process can create per-command Linux
-// cgroup v2 directories with the memory controller enabled.
 func CgroupV2Available() bool {
 	probeCgroupV2()
 	return cgParentDir != "" && !cgAttachBlocked.Load()
@@ -82,9 +80,6 @@ func candidateCgroupParents() []string {
 	if !within(cgRoot, selfDir) {
 		return nil
 	}
-	// Never silently place a child in a sibling cgroup: this could escape
-	// the service/container's existing memory and PID limits. For delegated
-	// services an operator may explicitly select the enclosing subtree.
 	if parent := os.Getenv(EnvToolCgroupParent); parent != "" {
 		parent = filepath.Clean(parent)
 		if within(cgRoot, parent) && within(parent, selfDir) {
@@ -129,8 +124,6 @@ func newCgroupScope(limitBytes int64, pidsLimit int) *cgroupScope {
 			_ = os.Remove(dir)
 			return nil
 		}
-		// Best effort on kernels without swap accounting. Group-wide OOM
-		// termination avoids leaving sibling workers running after a kill.
 		_ = os.WriteFile(filepath.Join(dir, "memory.oom.group"), []byte("1"), 0)
 		_ = os.WriteFile(filepath.Join(dir, "memory.swap.max"), []byte("0"), 0)
 	}
@@ -159,8 +152,6 @@ func startCommand(cmd *exec.Cmd, scope *cgroupScope) (*exec.Cmd, error) {
 	if scope == nil {
 		return cmd, cmd.Start()
 	}
-	// Start is single-use even on failure. Copy the unstarted command and
-	// syscall attributes so a failed clone3 can fall back to normal exec.
 	isolated := *cmd
 	var attr syscall.SysProcAttr
 	if cmd.SysProcAttr != nil {
@@ -197,11 +188,9 @@ func (s *cgroupScope) Kill() {
 	if s == nil || s.dir == "" {
 		return
 	}
-	// Linux >= 5.14: atomic cgroup kill.
 	if err := os.WriteFile(filepath.Join(s.dir, "cgroup.kill"), []byte("1"), 0); err == nil {
 		return
 	}
-	// Fallback for older kernels: SIGKILL every PID in cgroup.procs.
 	if b, err := os.ReadFile(filepath.Join(s.dir, "cgroup.procs")); err == nil {
 		for _, f := range strings.Fields(string(b)) {
 			if pid, err := strconv.Atoi(f); err == nil && pid > 0 {

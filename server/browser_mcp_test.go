@@ -23,12 +23,10 @@ func TestEnsureBrowserMCPArgs(t *testing.T) {
 		t.Fatalf("ensureBrowserMCPArgs(default) = %v, want %v", got, want)
 	}
 
-	// Idempotent on second call.
 	if again := ensureBrowserMCPArgs(got, true); !reflect.DeepEqual(again, want) {
 		t.Fatalf("ensureBrowserMCPArgs not idempotent: %v", again)
 	}
 
-	// Strips --user-data-dir when adding --isolated and respects explicit --browser.
 	custom := ensureBrowserMCPArgs([]string{"@playwright/mcp", "--browser", "firefox", "--user-data-dir", "/tmp/p", "--user-data-dir=/tmp/q"}, true)
 	for _, arg := range custom {
 		if strings.HasPrefix(arg, "--user-data-dir") || arg == "/tmp/p" {
@@ -64,7 +62,6 @@ func TestResolveStdioMCPCommand(t *testing.T) {
 		t.Fatalf("npx fallback: got (%q, %v)", cmd, args)
 	}
 
-	// Unrelated npx packages and non-npx commands pass through unchanged.
 	cmd, args = resolveStdioMCPCommand("npx", []string{"some-other-mcp", "--flag"})
 	if cmd != "npx" || !reflect.DeepEqual(args, []string{"some-other-mcp", "--flag"}) {
 		t.Fatalf("other npx package modified: got (%q, %v)", cmd, args)
@@ -117,7 +114,6 @@ done
 		t.Fatalf("screenshot not written in workDir (%s): data=%q err=%v", shotPath, string(data), err)
 	}
 
-	// Verify stderr is surfaced when a stdio MCP crashes before handshake.
 	failScript := filepath.Join(t.TempDir(), "fail-mcp.sh")
 	if err := os.WriteFile(failScript, []byte("#!/bin/sh\necho 'boom: chrome missing' >&2\nexit 1\n"), 0o755); err != nil {
 		t.Fatal(err)
@@ -152,7 +148,6 @@ func TestDefaultEnabledSettingsAndScreenshotTimestampHeader(t *testing.T) {
 		}
 	}
 
-	// With task_intelligence_enabled unset (default true), enabling credential_agent_enabled must succeed.
 	t.Cleanup(func() {
 		_, _ = pg.Exec(`DELETE FROM settings WHERE key IN ($1,$2,$3)`, db.SettingTaskIntelligence, db.SettingCredentialAgent, db.SettingCredentialTraffic)
 	})
@@ -160,7 +155,6 @@ func TestDefaultEnabledSettingsAndScreenshotTimestampHeader(t *testing.T) {
 		t.Fatalf("enabling credential_agent_enabled under default task_intelligence_enabled failed: %d %s", r.Code, r.Body.String())
 	}
 
-	// Archived screenshot under tasks/<id>/findings/screenshots/ previews with timestamp header by default.
 	shot := filepath.Join(s.m.dir, "tasks", "99", "findings", "screenshots", "finding-99-step-1.png")
 	if err := os.MkdirAll(filepath.Dir(shot), 0o755); err != nil {
 		t.Fatal(err)

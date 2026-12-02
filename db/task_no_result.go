@@ -9,7 +9,6 @@ import (
 
 const StopReasonNoResult = "no_result"
 
-// NormalizeNoResultOptions is shared by task creation and API validation.
 func NormalizeNoResultOptions(opts *TaskCreateOptions) error {
 	if opts.NoResultSeconds < 0 {
 		opts.NoResultSeconds = 0
@@ -39,9 +38,6 @@ SELECT count(DISTINCT entity) FROM observations
 WHERE $2='' OR array_position(ARRAY['low','medium','high','critical'],severity)
  >= array_position(ARRAY['low','medium','high','critical'],$2)`
 
-// CountQualifyingFindings counts task-local independent findings, using the case
-// severity for grouped observations. False positives never count; unassessed
-// findings count only when the caller sets no severity threshold.
 func (d *DB) CountQualifyingFindings(taskID int64, minSeverity string) (int, error) {
 	if err := NormalizeNoResultOptions(&TaskCreateOptions{NoResultMinSeverity: minSeverity}); err != nil {
 		return 0, err
@@ -51,10 +47,6 @@ func (d *DB) CountQualifyingFindings(taskID int64, minSeverity string) (int, err
 	return count, err
 }
 
-// CheckNoResultCheckpoint serializes the count and decision with finding writes
-// using their task row lock. A nil checked timestamp means the checkpoint was
-// not claimed. Findings committed before the lock is acquired count; later
-// writes cannot reverse a persisted stop, even during restart/settling.
 func (d *DB) CheckNoResultCheckpoint(ctx context.Context, taskID int64, minFindings int, minSeverity string) (count int, stop bool, checked *time.Time, err error) {
 	if err = NormalizeNoResultOptions(&TaskCreateOptions{NoResultMinSeverity: minSeverity}); err != nil {
 		return
@@ -77,9 +69,6 @@ func (d *DB) CheckNoResultCheckpoint(ctx context.Context, taskID int64, minFindi
 	if previous.Valid || status == "done" || status == "failed" || status == "timeout" {
 		return 0, false, nil, nil
 	}
-	// READ COMMITTED takes a fresh snapshot for this separate statement, after
-	// any finding transaction that held the task lock has committed. Combining
-	// this with the locking SELECT would retain the snapshot from before waiting.
 	if err = tx.QueryRowContext(ctx, countQualifyingFindingsSQL, taskID, minSeverity).Scan(&count); err != nil {
 		return 0, false, nil, err
 	}

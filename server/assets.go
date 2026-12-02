@@ -12,8 +12,6 @@ import (
 	"github.com/Autumn-27/artex/db"
 )
 
-// companyScopeInputs accepts both the new [{kind,value}] contract and the
-// historical ["example.com","203.0.113.10"] contract.
 type companyScopeInputs []db.ScopeInput
 
 const maxCompanyMutationBodyBytes = 2 << 20
@@ -23,7 +21,7 @@ func decodeCompanyMutationRequest(w http.ResponseWriter, r *http.Request, value 
 	if err := json.NewDecoder(r.Body).Decode(value); err != nil {
 		var tooLarge *http.MaxBytesError
 		if errors.As(err, &tooLarge) {
-			writeErr(w, http.StatusRequestEntityTooLarge, "请求正文过大")
+			writeErr(w, http.StatusRequestEntityTooLarge, "Request body is too large")
 		} else {
 			writeErr(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
 		}
@@ -54,7 +52,6 @@ func (items *companyScopeInputs) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// assetStore returns the asset store.
 func (s *Server) assetStore() *db.AssetStore {
 	if s.m.pg == nil {
 		return nil
@@ -62,17 +59,12 @@ func (s *Server) assetStore() *db.AssetStore {
 	return s.m.pg.Assets()
 }
 
-// companyStore returns the company store.
 func (s *Server) companyStore() *db.CompanyStore {
 	if s.m.pg == nil {
 		return nil
 	}
 	return s.m.pg.Companies()
 }
-
-// =====================================================================
-// GET /api/companies
-// =====================================================================
 
 func (s *Server) listCompanies(w http.ResponseWriter, r *http.Request) {
 	cs := s.companyStore()
@@ -87,10 +79,6 @@ func (s *Server) listCompanies(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, 200, companies)
 }
-
-// =====================================================================
-// POST /api/companies
-// =====================================================================
 
 func (s *Server) createCompany(w http.ResponseWriter, r *http.Request) {
 	cs := s.companyStore()
@@ -118,7 +106,7 @@ func (s *Server) createCompany(w http.ResponseWriter, r *http.Request) {
 	id, added, skipped, invalid, scopeErrs, err := cs.CreateCompanyWithScope(req.Name, req.Logo, req.Scope, "api")
 	if err != nil {
 		if errors.Is(err, db.ErrCompanyNameConflict) {
-			writeErr(w, http.StatusConflict, "企业名称已存在")
+			writeErr(w, http.StatusConflict, "Company name already exists")
 			return
 		}
 		var validationErr *db.CompanyScopeValidationError
@@ -141,10 +129,6 @@ func (s *Server) createCompany(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, 201, out)
 }
-
-// =====================================================================
-// GET /api/companies/{id}
-// =====================================================================
 
 func (s *Server) getCompany(w http.ResponseWriter, r *http.Request) {
 	cs := s.companyStore()
@@ -174,10 +158,6 @@ func (s *Server) getCompany(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"company": c, "scope": scope})
 }
 
-// =====================================================================
-// POST /api/companies/{id}/scope
-// =====================================================================
-
 func (s *Server) addCompanyScope(w http.ResponseWriter, r *http.Request) {
 	cs := s.companyStore()
 	if cs == nil {
@@ -192,7 +172,7 @@ func (s *Server) addCompanyScope(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Scope  companyScopeInputs `json:"scope"`
 		Reason string             `json:"reason"`
-		Reset  bool               `json:"reset"` // if true, replace existing scope
+		Reset  bool               `json:"reset"`
 	}
 	if !decodeCompanyMutationRequest(w, r, &req) {
 		return
@@ -230,19 +210,11 @@ func (s *Server) addCompanyScope(w http.ResponseWriter, r *http.Request) {
 	if len(errs) > 0 {
 		out["errors"] = errs
 	}
-	// Reported separately from errors: this is pre-existing bad data, not a fault
-	// in the submitted rules, but the operator still has to see it or those assets
-	// look like the IP/CIDR rules simply never match. A failure to build the
-	// warning must not fail the scope write that already committed.
 	if warning, err := cs.MalformedIPAssetWarning(); err == nil && warning != "" {
 		out["warnings"] = []string{warning}
 	}
 	writeJSON(w, 200, out)
 }
-
-// =====================================================================
-// DELETE /api/companies/{id}
-// =====================================================================
 
 func (s *Server) deleteCompany(w http.ResponseWriter, r *http.Request) {
 	cs := s.companyStore()
@@ -258,8 +230,6 @@ func (s *Server) deleteCompany(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		DeleteAssets bool `json:"delete_assets"`
 	}
-	// The body is optional. Only an actual empty body is ignored; malformed or
-	// trailing JSON is a client error.
 	decoder := json.NewDecoder(r.Body)
 	if err := decoder.Decode(&req); err != nil {
 		if !errors.Is(err, io.EOF) {
@@ -290,10 +260,6 @@ func (s *Server) deleteCompany(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"deleted": 1, "assets_deleted": assetsDeleted})
 }
 
-// =====================================================================
-// POST /api/companies/reattribute
-// =====================================================================
-
 func (s *Server) reattribute(w http.ResponseWriter, r *http.Request) {
 	cs := s.companyStore()
 	if cs == nil {
@@ -306,10 +272,6 @@ func (s *Server) reattribute(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, 200, map[string]any{"ok": true})
 }
-
-// =====================================================================
-// GET /api/assets
-// =====================================================================
 
 const (
 	defaultAssetPageSize = 50
@@ -337,8 +299,6 @@ func (s *Server) listAssets(w http.ResponseWriter, r *http.Request) {
 
 	assets := []*db.Asset{}
 	var err error
-	// total is the full match count ignoring limit/offset. Count first so an offset
-	// beyond the last row can return an empty page without an expensive scan.
 	total := 0
 
 	if dsl := q.Get("dsl"); dsl != "" {
@@ -346,8 +306,6 @@ func (s *Server) listAssets(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		// task_id scopes the DSL search to a task's assets (the task detail
-		// "测试资产" search); 0 means the global asset view.
 		taskID, _ := strconv.ParseInt(q.Get("task_id"), 10, 64)
 		total, err = as.CountDSL(dsl, typ, taskID)
 		if err == nil && offset < total {
@@ -389,10 +347,6 @@ func (s *Server) listAssets(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// =====================================================================
-// GET /api/assets/counts
-// =====================================================================
-
 func (s *Server) assetCounts(w http.ResponseWriter, r *http.Request) {
 	as := s.assetStore()
 	if as == nil {
@@ -412,10 +366,6 @@ func (s *Server) assetCounts(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, 200, counts)
 }
-
-// =====================================================================
-// DELETE /api/assets
-// =====================================================================
 
 func (s *Server) deleteAssets(w http.ResponseWriter, r *http.Request) {
 	as := s.assetStore()
@@ -442,10 +392,6 @@ func (s *Server) deleteAssets(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"deleted": deleted})
 }
 
-// =====================================================================
-// POST /api/assets
-// =====================================================================
-
 func (s *Server) insertAssets(w http.ResponseWriter, r *http.Request) {
 	as := s.assetStore()
 	if as == nil {
@@ -455,23 +401,19 @@ func (s *Server) insertAssets(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		TaskID int64 `json:"task_id"`
 		Assets []struct {
-			Type string `json:"type"`
-			// root_domain / subdomain
-			Domain      string   `json:"domain"`
-			ICP         string   `json:"icp"`
-			RecordType  string   `json:"record_type"`
-			RecordValue []string `json:"record_value"`
-			// ip
-			IP           string           `json:"ip"`
-			BoundDomains []string         `json:"bound_domains"`
-			OpenPorts    []db.PortService `json:"open_ports"`
-			// app
-			AppName     string `json:"app_name"`
-			BundleID    string `json:"bundle_id"`
-			Category    string `json:"category"`
-			Description string `json:"description"`
-			AppICP      string `json:"app_icp"`
-			// service http
+			Type          string           `json:"type"`
+			Domain        string           `json:"domain"`
+			ICP           string           `json:"icp"`
+			RecordType    string           `json:"record_type"`
+			RecordValue   []string         `json:"record_value"`
+			IP            string           `json:"ip"`
+			BoundDomains  []string         `json:"bound_domains"`
+			OpenPorts     []db.PortService `json:"open_ports"`
+			AppName       string           `json:"app_name"`
+			BundleID      string           `json:"bundle_id"`
+			Category      string           `json:"category"`
+			Description   string           `json:"description"`
+			AppICP        string           `json:"app_icp"`
 			URL           string           `json:"url"`
 			Technologies  []string         `json:"technologies"`
 			StatusCode    *int             `json:"status_code"`
@@ -480,12 +422,10 @@ func (s *Server) insertAssets(w http.ResponseWriter, r *http.Request) {
 			FaviconMMH3   string           `json:"favicon_mmh3"`
 			Auth          []map[string]any `json:"auth"`
 			ServiceIP     string           `json:"service_ip"`
-			// service other
-			Port        int    `json:"port"`
-			ServiceName string `json:"service_name"`
-			// endpoint
-			Method string           `json:"method"`
-			Params []map[string]any `json:"params"`
+			Port          int              `json:"port"`
+			ServiceName   string           `json:"service_name"`
+			Method        string           `json:"method"`
+			Params        []map[string]any `json:"params"`
 		} `json:"assets"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -542,7 +482,7 @@ func (s *Server) insertAssets(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		if req.TaskID > 0 {
-			_ = as.SetTaskAssetSource(req.TaskID, id, "api", "通过资产 API 登记", nil)
+			_ = as.SetTaskAssetSource(req.TaskID, id, "api", "Registered via Asset API", nil)
 		}
 		results = append(results, result{Index: i, ID: id, Type: a.Type})
 	}

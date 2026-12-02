@@ -12,9 +12,6 @@ import (
 const maxInlineVariants = 64
 const maxInlineParses = 256
 
-// Inline code is a shell string, not a filename. Accept escaped source text
-// and simple quoted parameters proven by finite, unmodified enclosing loops.
-// Expansion has no host environment, subprocess or filesystem callbacks.
 func inlineShellWords(w *syntax.Word, bindings map[string][]string) ([]string, bool) {
 	if w == nil {
 		return nil, false
@@ -76,9 +73,6 @@ func inlineShellWords(w *syntax.Word, bindings map[string][]string) ([]string, b
 	return words, true
 }
 
-// Avoid guessing loop values in the presence of assignments or commands which
-// can mutate shell variables. The analysis intentionally prefers incomplete
-// capture to interpreting eval, source, arithmetic or arbitrary builtins.
 func loopBindingWrites(tree *syntax.File, constants map[string]shellConstant) (map[string]bool, bool) {
 	writes := map[string]bool{}
 	unknown := false
@@ -173,8 +167,6 @@ func forLoopBindings(loop *syntax.ForClause, bindings map[string][]string, write
 	return next
 }
 
-// Unwrap only options whose argument layout is known. Treat unsupported layouts
-// as opaque instead of mistaking an option's value for the executed command.
 func unwrapScriptCall(args []*syntax.Word) ([]*syntax.Word, string, bool) {
 	for len(args) > 0 {
 		name, ok := staticCommandName(args[0])
@@ -289,9 +281,6 @@ func unwrapScriptCall(args []*syntax.Word) ([]*syntax.Word, string, bool) {
 	return args, "", false
 }
 
-// Capture literal files created by a top-level `cat > file <<'EOF'` before a
-// later interpreter call. These files do not exist yet during approval, and an
-// existing on-disk version would be stale. Other writes remain explicitly opaque.
 func generatedScriptWrites(stmt *syntax.Stmt, args []*syntax.Word, dir string, topLevel bool, generated map[string]scriptReference, allowSed bool) []scriptReference {
 	var writes []scriptReference
 	var input *syntax.Redirect
@@ -326,7 +315,7 @@ func generatedScriptWrites(stmt *syntax.Stmt, args []*syntax.Word, dir string, t
 				}
 				path = absolute
 			}
-			writes = append(writes, scriptReference{path: path, generated: true, problem: "命令内脚本写入内容或执行路径不确定"})
+			writes = append(writes, scriptReference{path: path, generated: true, problem: "In-command script write content or execution path is uncertain"})
 		}
 	}
 	if allowSed && len(writes) == 1 && outputs == 1 && inputs == 0 && !appendOutput && topLevel && !stmt.Background {
@@ -348,8 +337,6 @@ func generatedScriptWrites(stmt *syntax.Stmt, args []*syntax.Word, dir string, t
 	if !known || filepath.Base(name) != "cat" {
 		return writes
 	}
-	// Only a cat's stderr duplication is transparent. Replacing stdout (>&2),
-	// closing descriptors, or combining output from other producers is opaque.
 	for _, r := range stmt.Redirs {
 		if r.Op == syntax.RdrAll {
 			return writes
@@ -387,8 +374,6 @@ func generatedScriptWrites(stmt *syntax.Stmt, args []*syntax.Word, dir string, t
 		}
 		content = b.String()
 	} else {
-		// An unquoted heredoc performs shell expansion. Accept literal bodies
-		// only, and use heredoc quote/escape semantics without any execution.
 		for _, part := range body.Parts {
 			if _, ok := part.(*syntax.Lit); !ok {
 				return writes
@@ -420,7 +405,7 @@ func generatedScriptWrites(stmt *syntax.Stmt, args []*syntax.Word, dir string, t
 			}
 			old, err := readScript(writes[0].path)
 			if err != nil && !os.IsNotExist(err) {
-				writes[0].problem = "脚本追加前内容无法读取：" + err.Error()
+				writes[0].problem = "Unable to read script content before append:" + err.Error()
 				return writes
 			}
 			content = string(old) + content
@@ -432,9 +417,6 @@ func generatedScriptWrites(stmt *syntax.Stmt, args []*syntax.Word, dir string, t
 	return writes
 }
 
-// These preparations have a statically known success path and do not transform
-// a following quoted heredoc. Arbitrary guards, pipelines and transforms are
-// intentionally excluded.
 func staticScriptPreparation(stmt *syntax.Stmt) bool {
 	if stmt.Background {
 		return false
@@ -483,9 +465,6 @@ func staticScriptPreparation(stmt *syntax.Stmt) bool {
 	return true
 }
 
-// Shell quote removal for literal words, including escaped spaces and ANSI-C
-// quotes. Unquoted expansion syntax stays unresolved; no environment or code
-// is consulted by the expander.
 func literalShellParts(parts []syntax.WordPart) (string, bool) {
 	var known func([]syntax.WordPart, bool) bool
 	known = func(parts []syntax.WordPart, quoted bool) bool {

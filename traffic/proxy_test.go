@@ -15,10 +15,10 @@ func TestValidateProxyURL(t *testing.T) {
 		}
 	}
 	bad := []string{
-		"127.0.0.1:8080",         // no scheme
-		"ftp://host:21",          // unsupported scheme
-		"http://",                // no host
-		"socks4://10.0.0.1:1080", // unsupported scheme
+		"127.0.0.1:8080",
+		"ftp://host:21",
+		"http://",
+		"socks4://10.0.0.1:1080",
 	}
 	for _, raw := range bad {
 		if _, err := ValidateProxyURL(raw); err == nil {
@@ -42,14 +42,12 @@ func TestSetUpstreamProxyStoreClear(t *testing.T) {
 	if pw, _ := u.User.Password(); u.User.Username() != "user" || pw != "pass" {
 		t.Fatalf("stored upstream lost credentials: %v", u)
 	}
-	// Empty clears back to direct.
 	if err := tr.SetUpstreamProxy("  "); err != nil {
 		t.Fatalf("SetUpstreamProxy(clear): %v", err)
 	}
 	if got := tr.upstream.Load(); got != nil {
 		t.Fatalf("after clear upstream = %v, want nil", got)
 	}
-	// Invalid value is rejected and does not mutate current state.
 	if err := tr.SetUpstreamProxy("nope://x"); err == nil {
 		t.Fatal("SetUpstreamProxy(invalid) expected error")
 	}
@@ -63,12 +61,8 @@ func TestProxyAddr(t *testing.T) {
 		addr string
 		want string
 	}{
-		// Bare :port means "bind all interfaces" — the legacy default. The URL
-		// agents consume must still point at loopback so they reach the local proxy.
 		{":8788", "http://127.0.0.1:8788"},
-		// Explicit loopback — the current default since #129 (open proxy exposure).
 		{"127.0.0.1:8788", "http://127.0.0.1:8788"},
-		// Explicit all-interface bind is still supported (remote capture via SSH).
 		{"0.0.0.0:8788", "http://0.0.0.0:8788"},
 	}
 	for _, c := range cases {

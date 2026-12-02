@@ -3,23 +3,23 @@ package server
 import "testing"
 
 func TestAutoTitleMayReplace(t *testing.T) {
-	for _, current := range []string{"", "新对话", "首条消息预览"} {
-		if !autoTitleMayReplace(current, "首条消息预览") {
+	for _, current := range []string{"", "New conversation", "First message preview"} {
+		if !autoTitleMayReplace(current, "First message preview") {
 			t.Fatalf("expected %q to be replaceable", current)
 		}
 	}
-	if autoTitleMayReplace("用户手动改的标题", "首条消息预览") {
+	if autoTitleMayReplace("User-edited title", "First message preview") {
 		t.Fatal("manual title must not be overwritten")
 	}
 }
 
 func TestAutoTitleIsUsable(t *testing.T) {
-	for _, generated := range []string{"", "新对话"} {
+	for _, generated := range []string{"", "New conversation"} {
 		if autoTitleIsUsable(generated) {
 			t.Fatalf("placeholder title %q must be rejected", generated)
 		}
 	}
-	if !autoTitleIsUsable("整理项目设置") {
+	if !autoTitleIsUsable("Organize project settings") {
 		t.Fatal("generated title should be accepted")
 	}
 }

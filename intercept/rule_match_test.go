@@ -8,7 +8,6 @@ import (
 	"github.com/Autumn-27/artex/db"
 )
 
-// Patterns copied from the built-in rules seeded in db/db.go.
 const (
 	builtinRmRf  = `(?i)\brm\b.{0,80}(?:-[a-z]*r[a-z]*f[a-z]*|-[a-z]*f[a-z]*r[a-z]*|--recursive|--no-preserve-root)`
 	builtinMkfs  = `\bmkfs\b`
@@ -28,8 +27,6 @@ func testRule(target, matchType, pattern string) compiledRule {
 	return r
 }
 
-// interceptorWith returns an Interceptor whose rule cache is pre-filled, so
-// Match runs without a database.
 func interceptorWith(rules ...compiledRule) *Interceptor {
 	return &Interceptor{cached: rules}
 }
@@ -56,7 +53,6 @@ func TestMatchToolInputSeesDecodedValues(t *testing.T) {
 		{"DROP inside a heredoc", builtinDrop, "Bash", map[string]string{"command": "psql <<EOF\nDROP TABLE users;\nEOF"}},
 		{"FLUSHALL inside a heredoc", builtinFlush, "Bash", map[string]string{"command": "redis-cli <<EOF\nFLUSHALL\nEOF"}},
 		{"shutdown on its own line", builtinV2, "Bash", map[string]string{"command": "sync\nshutdown -h now"}},
-		// encoding/json writes > as >, so this only matches the decoded value.
 		{"redirect to a disk", `>\s*/dev/sd`, "Bash", map[string]string{"command": "cat img > /dev/sda"}},
 		{"interactive shell text", builtinRmRf, "shell_send", map[string]string{"text": "ls\nrm -rf /srv/data\n"}},
 		{"nested edit value", builtinDrop, "MultiEdit", map[string]any{
@@ -76,7 +72,6 @@ func TestMatchToolInputSeesDecodedValues(t *testing.T) {
 }
 
 func TestMatchToolInputStringRuleSeesDecodedValues(t *testing.T) {
-	// The raw JSON holds rm -rf \"/var/www\", so the quotes only line up once decoded.
 	ic := interceptorWith(testRule("tool_input", "string", `rm -rf "/var/www"`))
 	in := toolInput(t, map[string]string{"command": `rm -rf "/var/www"`})
 	if _, ok := ic.Match("Bash", in); !ok {
@@ -84,7 +79,6 @@ func TestMatchToolInputStringRuleSeesDecodedValues(t *testing.T) {
 	}
 }
 
-// Rules written against the raw JSON form must keep working.
 func TestMatchToolInputStillMatchesRawJSON(t *testing.T) {
 	ic := interceptorWith(testRule("tool_input", "regex", `"command":"rm `))
 	in := toolInput(t, map[string]string{"command": "rm notes.txt"})
@@ -109,7 +103,7 @@ func TestMatchToolInputNoFalsePositives(t *testing.T) {
 	for _, cmd := range []string{
 		"cd /tmp\nls -la",
 		"nmap -sV 10.0.0.5\ncurl -s http://10.0.0.5/",
-		"echo firm\nrmdir build", // "firm" and "rmdir" must not look like rm
+		"echo firm\nrmdir build",
 	} {
 		in := toolInput(t, map[string]string{"command": cmd})
 		if dec, ok := ic.Match("Bash", in); ok {
@@ -118,7 +112,6 @@ func TestMatchToolInputNoFalsePositives(t *testing.T) {
 	}
 }
 
-// The match key ("command") must not be matched as a value.
 func TestMatchToolInputIgnoresObjectKeys(t *testing.T) {
 	ic := interceptorWith(testRule("tool_input", "regex", `^mkfs$`))
 	in := toolInput(t, map[string]string{"mkfs": "ls"})

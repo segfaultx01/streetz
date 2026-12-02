@@ -249,11 +249,11 @@ func TestDeepenFindingCreatesAuditedIntentAndRevivesTask(t *testing.T) {
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
-	cancel() // admission is exercised without starting background planner/worker work
+	cancel()
 	s := &Server{m: m, engine: NewEngine(m), ctx: ctx}
 	live, unsubscribe := s.engine.Broadcaster().Subscribe(task.ID)
 	defer unsubscribe()
-	body := bytes.NewBufferString(`{"description":"验证完整利用链并保留可复现证据"}`)
+	body := bytes.NewBufferString(`{"description":"Verify the full exploit chain and preserve reproducible evidence"}`)
 	req := httptest.NewRequest(http.MethodPost, "/api/exploration/findings/1/deepen", body)
 	req.SetPathValue("id", strconv.FormatInt(findingID, 10))
 	rec := httptest.NewRecorder()
@@ -291,7 +291,7 @@ func TestDeepenFindingCreatesAuditedIntentAndRevivesTask(t *testing.T) {
 	var persistedAudit db.Activity
 	auditCount := 0
 	for _, item := range activity {
-		if item.Worker == "system" && strings.Contains(item.Summary, "人工提交漏洞深入利用意图") {
+		if item.Worker == "system" && strings.Contains(item.Summary, "Manually submitted intent for deep vulnerability exploitation") {
 			persistedAudit = item
 			auditCount++
 		}
@@ -314,8 +314,6 @@ func TestDeepenFindingCreatesAuditedIntentAndRevivesTask(t *testing.T) {
 	default:
 	}
 
-	// The retained finding can no longer be deepened after its task and node are
-	// deleted; this must be a conflict rather than silently creating orphan work.
 	if err := m.pg.DeleteTask(taskID); err != nil {
 		t.Fatal(err)
 	}
@@ -384,8 +382,6 @@ func TestDeepenAdmissionFailureDiscardsFollowUpIntent(t *testing.T) {
 	if err := m.SetTaskStatus(task.ID, "done"); err != nil {
 		t.Fatal(err)
 	}
-	// Keep the in-memory handle and graph available while forcing the atomic
-	// admission UPDATE to reject this soft-deleted row.
 	if _, err := m.pg.Exec(`UPDATE tasks SET deleted_at=now() WHERE id=$1`, taskID); err != nil {
 		t.Fatal(err)
 	}
@@ -488,7 +484,6 @@ func TestDeleteFindingsEndpoint(t *testing.T) {
 
 	s := &Server{m: m}
 
-	// Validation errors.
 	for _, tc := range []struct {
 		name string
 		url  string
@@ -510,7 +505,6 @@ func TestDeleteFindingsEndpoint(t *testing.T) {
 		})
 	}
 
-	// Selected delete via JSON body (string id).
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodDelete, "/api/exploration/findings",
 		strings.NewReader(fmt.Sprintf(`{"scope":"selected","ids":["%d"]}`, f1)))
@@ -525,7 +519,6 @@ func TestDeleteFindingsEndpoint(t *testing.T) {
 		t.Fatalf("selected delete resp=%s err=%v", rec.Body.String(), err)
 	}
 
-	// Filtered delete via JSON body filters (unassigned only).
 	rec = httptest.NewRecorder()
 	req = httptest.NewRequest(http.MethodDelete, "/api/exploration/findings",
 		strings.NewReader(fmt.Sprintf(`{"scope":"filtered","filters":{"vulnclass":%q,"task_id":%q}}`, marker, db.FindingUnassignedTask)))
@@ -540,7 +533,6 @@ func TestDeleteFindingsEndpoint(t *testing.T) {
 		t.Fatalf("f3 should have been deleted")
 	}
 
-	// Archive-state conflict returns 409.
 	if _, err := m.pg.Exec(`UPDATE tasks SET deleted_at=now() WHERE id=$1`, taskID); err != nil {
 		t.Fatal(err)
 	}
@@ -555,7 +547,6 @@ func TestDeleteFindingsEndpoint(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Query-string fallback for filtered cleanup.
 	rec = httptest.NewRecorder()
 	req = httptest.NewRequest(http.MethodDelete, "/api/exploration/findings?scope=filtered&vulnclass="+marker, nil)
 	s.deleteFindings(rec, req)

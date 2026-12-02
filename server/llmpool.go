@@ -10,15 +10,6 @@ import (
 	"github.com/Autumn-27/norma/llm"
 )
 
-// LLM 轮询(故障转移)的服务端接线。设计见 docs/LLM轮询设计.md：
-//   - 全局激活配置这条路径(agent 未绑定、任务未 pin)才轮询;
-//   - 绑定/pin 的路径默认独占该配置,失败即失败(可由 llm_pool_bind_fallback 打开兜底);
-//   - 链序 = 激活配置 → 其余按 priority DESC,排除 pool_exclude 的;
-//   - 熔断状态进程级共享(s.llmHealth),重建 pool 不清空。
-
-// newLLMHealthRegistry builds the process-wide circuit-breaker registry, mirroring
-// state into PG so a cooling-off window survives a restart. Writes are async and
-// best-effort — the in-memory copy is authoritative.
 func newLLMHealthRegistry(pg *db.DB) *llmpool.Registry {
 	if pg == nil {
 		return llmpool.NewRegistry(nil, nil)
@@ -31,7 +22,7 @@ func newLLMHealthRegistry(pg *db.DB) *llmpool.Registry {
 		}
 		go func() {
 			if err := pg.SaveLLMHealth(h); err != nil {
-				log.Printf("[llmpool] 熔断状态落库失败: %v", err)
+				log.Printf("[llmpool] Failed to persist circuit-breaker state: %v", err)
 			}
 		}()
 	}
@@ -39,8 +30,6 @@ func newLLMHealthRegistry(pg *db.DB) *llmpool.Registry {
 		go func() { _ = pg.ClearLLMHealth(id) }()
 	}
 	reg := llmpool.NewRegistry(persist, forget)
-	// Restore only windows that haven't expired (LoadLLMHealth filters), so a
-	// profile that finished cooling while we were down comes back healthy.
 	if rows, err := pg.LoadLLMHealth(); err == nil {
 		for _, h := range rows {
 			st := llmpool.State{Fails: h.Fails, Trips: h.Trips, LastError: h.LastError, LastAt: h.LastAt}
@@ -48,15 +37,12 @@ func newLLMHealthRegistry(pg *db.DB) *llmpool.Registry {
 				st.OpenUntil = *h.OpenUntil
 			}
 			reg.Restore(h.ProfileID, st)
-			log.Printf("[llmpool] 恢复熔断状态: 配置 #%d 冷却至 %s", h.ProfileID, st.OpenUntil.Format(time.RFC3339))
+			log.Printf("[llmpool] Restored circuit-breaker state: profile #%d cooling down until %s", h.ProfileID, st.OpenUntil.Format(time.RFC3339))
 		}
 	}
 	return reg
 }
 
-// poolMember builds one chain member from a profile, reusing the per-profile
-// provider cache so every agent pointing at the same profile shares one provider
-// (hence one rate limiter). Returns nil when the profile can't be built.
 func (s *Server) poolMember(p *db.LLMProfile, rank int) *llmpool.Member {
 	prov, cfg, ok := s.providerForProfile(p.ID)
 	if !ok {
@@ -69,21 +55,13 @@ func (s *Server) poolMember(p *db.LLMProfile, rank int) *llmpool.Member {
 	}
 }
 
-// poolChain reads the failover chain from the DB. headID/headProv/headCfg describe
-// the member that must lead the chain — the globally active profile on the normal
-// path, or an explicitly bound one when bound-profile fallback is on. The head is
-// passed in (rather than resolved through the cache) so applyLLM's already-built
-// provider is reused instead of duplicated.
-//
-// Returns nil when failover is off or the chain has fewer than two usable members
-// — callers then use the bare provider, which is byte-for-byte the old behavior.
 func (s *Server) poolChain(headID int64, headProv llm.Provider, headCfg agent.Config) *llmpool.Pool {
 	if s.m == nil || s.m.pg == nil || !s.m.LLMPoolEnabled() {
 		return nil
 	}
 	profs, err := s.m.pg.PoolProfiles()
 	if err != nil {
-		log.Printf("[llmpool] 读取轮询链失败: %v", err)
+		log.Printf("[llmpool] Failed to load rotation chain: %v", err)
 		return nil
 	}
 	var head *db.LLMProfile
@@ -93,7 +71,7 @@ func (s *Server) poolChain(headID int64, headProv llm.Provider, headCfg agent.Co
 			break
 		}
 	}
-	if head == nil { // head excluded from the chain (bound + pool_exclude) — still leads
+	if head == nil {
 		if p, err := s.m.pg.ProfileByID(headID); err == nil && p != nil {
 			head = p
 		} else {
@@ -109,8 +87,6 @@ func (s *Server) poolChain(headID int64, headProv llm.Provider, headCfg agent.Co
 		if p.ID == headID {
 			continue
 		}
-		// The globally active profile outranks the others when it isn't the head
-		// (bound-fallback chains), so it stays the first fallback tried.
 		rank := p.Priority
 		if p.IsDefault {
 			rank = llmpool.RankActive - 1
@@ -120,13 +96,11 @@ func (s *Server) poolChain(headID int64, headProv llm.Provider, headCfg agent.Co
 		}
 	}
 	if len(members) < 2 {
-		return nil // nothing to fail over to
+		return nil
 	}
 	return llmpool.New(members, s.llmHealth)
 }
 
-// poolForActive wraps the globally-active provider in the failover chain. Returns
-// prov unchanged when failover is off or there's nothing to fall back to.
 func (s *Server) poolForActive(activeID int64, prov llm.Provider, cfg agent.Config) llm.Provider {
 	pool := s.poolChain(activeID, prov, cfg)
 	if pool == nil {
@@ -136,14 +110,10 @@ func (s *Server) poolForActive(activeID int64, prov llm.Provider, cfg agent.Conf
 	for _, m := range pool.Members() {
 		names = append(names, m.Name+"/"+m.Model)
 	}
-	log.Printf("[llmpool] LLM 轮询已启用，链路(%d): %v", len(names), names)
+	log.Printf("[llmpool] LLM rotation enabled, chain(%d): %v", len(names), names)
 	return pool
 }
 
-// poolForBinding wraps a BOUND profile's provider so it falls back to the chain.
-// Only active when both the failover master switch and the bound-fallback switch
-// are on; otherwise a bound profile stays exclusive (fails hard), which is the
-// default and the documented precedence.
 func (s *Server) poolForBinding(id int64, prov llm.Provider, cfg agent.Config) llm.Provider {
 	if s.m == nil || !s.m.LLMPoolEnabled() || !s.m.LLMPoolBindFallback() {
 		return prov
@@ -154,27 +124,22 @@ func (s *Server) poolForBinding(id int64, prov llm.Provider, cfg agent.Config) l
 	return prov
 }
 
-// LLMPoolMemberStatus is one chain entry as shown in the UI.
 type LLMPoolMemberStatus struct {
-	ProfileID string `json:"profile_id"`
-	Name      string `json:"name"`
-	Model     string `json:"model"`
-	Format    string `json:"format"`
-	Priority  int    `json:"priority"`
-	Active    bool   `json:"active"`   // is the globally-activated profile
-	Excluded  bool   `json:"excluded"` // pool_exclude — not a failover target
-	// Health: state is "ok" | "degraded" (failing but not tripped) | "tripped".
+	ProfileID    string `json:"profile_id"`
+	Name         string `json:"name"`
+	Model        string `json:"model"`
+	Format       string `json:"format"`
+	Priority     int    `json:"priority"`
+	Active       bool   `json:"active"`
+	Excluded     bool   `json:"excluded"`
 	State        string `json:"state"`
 	Fails        int    `json:"fails"`
 	Trips        int    `json:"trips"`
-	CooldownSecs int    `json:"cooldown_secs"` // remaining cooling-off seconds; 0 = none
+	CooldownSecs int    `json:"cooldown_secs"`
 	LastError    string `json:"last_error,omitempty"`
 	LastAt       string `json:"last_at,omitempty"`
 }
 
-// llmPoolStatus reports the whole picture for the LLM page: whether failover is
-// on, the resolved chain order, and each profile's breaker state. Excluded
-// profiles are listed too (flagged), so the user can see why one isn't in line.
 func (s *Server) llmPoolStatus() map[string]any {
 	out := map[string]any{
 		"enabled":       false,
@@ -193,8 +158,6 @@ func (s *Server) llmPoolStatus() map[string]any {
 	}
 	health := s.llmHealth.Snapshot()
 	now := time.Now()
-	// Chain order: active first, then priority DESC / id ASC — the same ordering
-	// PoolProfiles applies, recomputed here so excluded ones can be shown in place.
 	chain := make([]LLMPoolMemberStatus, 0, len(all))
 	for _, p := range all {
 		st := health[p.ID]
@@ -220,9 +183,6 @@ func (s *Server) llmPoolStatus() map[string]any {
 	return out
 }
 
-// sortPoolStatus orders the status rows exactly like the live chain: active first,
-// then priority DESC, then id ASC (the incoming slice is already id-ordered, so a
-// stable insertion sort on the first two keys is enough).
 func sortPoolStatus(in []LLMPoolMemberStatus) {
 	for i := 1; i < len(in); i++ {
 		for j := i; j > 0 && poolLess(in[j], in[j-1]); j-- {

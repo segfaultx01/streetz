@@ -9,7 +9,6 @@ import (
 	"strings"
 )
 
-// ChatMention is a lightweight search result. Details are read again on send.
 type ChatMention struct {
 	Kind        string `json:"kind"`
 	ID          int64  `json:"id"`
@@ -22,7 +21,7 @@ type ChatMentionPage struct {
 	NextCursor string        `json:"next_cursor,omitempty"`
 }
 
-var ErrInvalidChatMentionCursor = errors.New("分页位置无效，请重新搜索")
+var ErrInvalidChatMentionCursor = errors.New("Invalid pagination cursor, please search again")
 
 type chatMentionCursor struct {
 	ID    int64  `json:"id"`
@@ -40,19 +39,15 @@ func ValidChatMentionKind(kind string) bool {
 	return false
 }
 
-// SearchChatMentions searches the shared catalog, just like the asset/finding
-// pages. Values remain SQL parameters; %, _ and backslash are literal search text.
 func (d *DB) SearchChatMentions(ctx context.Context, kind, query string) ([]ChatMention, error) {
 	page, err := d.SearchChatMentionsPage(ctx, kind, query, "")
 	return page.Items, err
 }
 
-// SearchChatMentionsPage uses the last result's stable sort key rather than an
-// offset, so loading later pages does not repeatedly skip all earlier results.
 func (d *DB) SearchChatMentionsPage(ctx context.Context, kind, query, cursor string) (ChatMentionPage, error) {
 	page := ChatMentionPage{Items: make([]ChatMention, 0)}
 	if kind != "" && !ValidChatMentionKind(kind) {
-		return page, fmt.Errorf("不支持的引用类型")
+		return page, fmt.Errorf("Unsupported reference type")
 	}
 	var after chatMentionCursor
 	if cursor != "" {
@@ -82,7 +77,7 @@ SELECT kind, id, left(label, 160), left(description, 240) FROM (
  UNION ALL
  (SELECT type, id,
     CASE WHEN type='endpoint' THEN concat_ws(' ',NULLIF(method,''),url)
-         ELSE COALESCE(NULLIF(app_name,''),NULLIF(url,''),NULLIF(domain,''),NULLIF(ip,''),NULLIF(bundle_id,''),'资产 #'||id::text) END,
+         ELSE COALESCE(NULLIF(app_name,''),NULLIF(url,''),NULLIF(domain,''),NULLIF(ip,''),NULLIF(bundle_id,''),'Asset #'||id::text) END,
     concat_ws(' · ',type,NULLIF(page_title,''),NULLIF(service_name,''),NULLIF(bundle_id,''),NULLIF(ip,''),port::text)
   FROM assets WHERE ($1='' OR $1='asset' OR type=$1) AND
     ($2='' OR id::text=$2 OR concat_ws(' ',domain,root_domain,ip,url,app_name,bundle_id,page_title,service_name,method) ILIKE $3)

@@ -120,7 +120,7 @@ func TestTaskLifecycleRechecksDeleteBarrierAfterConcLock(t *testing.T) {
 		t.Fatal("install delete barrier")
 	}
 	s.concMu.Unlock()
-	if err := <-pauseDone; err == nil || !strings.Contains(err.Error(), "正在删除") {
+	if err := <-pauseDone; err == nil || !strings.Contains(err.Error(), "Deleting") {
 		t.Fatalf("pause passed a delete barrier installed while waiting for concMu: %v", err)
 	}
 	s.engine.AbortDelete(task.ID, false)
@@ -157,8 +157,6 @@ func TestAbortTaskDeleteUsesPersistedPauseAndQueueState(t *testing.T) {
 	defer func() { _, _ = m.DeleteTask(task.ID, DeleteTaskOptions{}) }()
 	s := &Server{m: m, engine: NewEngine(m)}
 
-	// An engine-only pause is not authoritative. The committed task is running,
-	// so aborting deletion must clear this stale in-memory barrier.
 	s.engine.Pause(task.ID, agent.AbortPausedByUser)
 	if !s.beginTaskDelete(task.ID) {
 		t.Fatal("install first delete barrier")
@@ -168,8 +166,6 @@ func TestAbortTaskDeleteUsesPersistedPauseAndQueueState(t *testing.T) {
 		t.Fatal("stale engine pause survived although the persisted task is running")
 	}
 
-	// A queued row must retain its execution barrier even when BeginDelete saw the
-	// engine as running. This specifically guards against restoring a stale snapshot.
 	if err := m.EnqueueTask(task.ID, "resume"); err != nil {
 		t.Fatal(err)
 	}

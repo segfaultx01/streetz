@@ -41,8 +41,6 @@ func TestTaskRunSegmentLifecycle(t *testing.T) {
 	}
 	firstActive := active
 
-	// Pause folds the open segment exactly once and closes it. Repeated
-	// finalization after wall-clock advancement remains a no-op.
 	if _, _, err := d.StartTaskRunSegment(task.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -63,8 +61,6 @@ func TestTaskRunSegmentLifecycle(t *testing.T) {
 		t.Fatalf("repeated finalize after pause active=%d started=%v, want %d and NULL", active, started, pausedActive)
 	}
 
-	// Resuming opens a fresh segment, whose elapsed time is added on top of the
-	// paused total rather than replacing it.
 	if _, _, err := d.SetPausedRuntime(task.ID, false); err != nil {
 		t.Fatal(err)
 	}
@@ -84,7 +80,6 @@ func TestTaskRunSegmentLifecycle(t *testing.T) {
 		t.Fatalf("resume finalize active=%d started=%v, want increase and NULL", active, started)
 	}
 
-	// Both terminal status paths fold an open segment and leave no live clock.
 	if _, started, err = d.StartTaskRunSegment(task.ID); err != nil {
 		t.Fatal(err)
 	} else if started == nil {

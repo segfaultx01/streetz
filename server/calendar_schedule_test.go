@@ -9,12 +9,10 @@ import (
 
 func TestEvaluateScheduleWindowWeeklyCrossMidnight(t *testing.T) {
 	s := &db.TaskSchedule{ScheduleType: "weekly", TimezoneMode: "beijing", Weekdays: []int{1, 2, 3, 4, 5}, StartTime: "18:00:00", EndTime: "09:00:00"}
-	// Tuesday 08:00 is still inside Monday's overnight window.
 	w := evaluateScheduleWindow(s, time.Date(2026, 10, 6, 8, 0, 0, 0, time.FixedZone("CST", 8*3600)))
 	if !w.active {
 		t.Fatal("expected overnight window to be active")
 	}
-	// Saturday 10:00 is outside the work-week window.
 	w = evaluateScheduleWindow(s, time.Date(2026, 10, 10, 10, 0, 0, 0, time.FixedZone("CST", 8*3600)))
 	if w.active {
 		t.Fatal("expected weekend to be outside")

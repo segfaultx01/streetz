@@ -11,7 +11,6 @@ import (
 	"time"
 )
 
-// RunResult holds the outcome of a guarded subprocess execution.
 type RunResult struct {
 	Output           string
 	OutputTruncated  bool
@@ -24,8 +23,6 @@ type RunResult struct {
 	Err              error
 }
 
-// Run executes a one-shot subprocess and cleans up its process group when done.
-// The caller supplies the deadline, if any. cmd must not have been started.
 func Run(ctx context.Context, cfg Config, cmd *exec.Cmd) RunResult {
 	cfg = cfg.withDefaults()
 	scope := newCgroupScope(cfg.MemoryLimitBytes(), cfg.PidsLimit)
@@ -35,8 +32,6 @@ func Run(ctx context.Context, cfg Config, cmd *exec.Cmd) RunResult {
 	return run(ctx, cfg, cmd, scope, 0, nil)
 }
 
-// group is zero for foreground commands. A background helper runs its command
-// within its own existing process group, so norma's TaskStop can kill both.
 func run(ctx context.Context, cfg Config, cmd *exec.Cmd, scope *cgroupScope, group int, stream io.Writer) RunResult {
 	res := RunResult{ExitCode: -1, MemoryLimitBytes: cfg.MemoryLimitBytes()}
 	if err := ctx.Err(); err != nil {
@@ -47,8 +42,6 @@ func run(ctx context.Context, cfg Config, cmd *exec.Cmd, scope *cgroupScope, gro
 		setProcessGroup(cmd)
 	}
 
-	// Own the combined output pipe so Wait observes the direct child exiting,
-	// even if a descendant still has stdout/stderr open.
 	r, w, err := os.Pipe()
 	if err != nil {
 		res.Err = err
@@ -57,7 +50,7 @@ func run(ctx context.Context, cfg Config, cmd *exec.Cmd, scope *cgroupScope, gro
 	defer r.Close()
 	defer w.Close()
 	cmd.Stdout, cmd.Stderr = w, w
-	cmd.WaitDelay = time.Second // also bounds os/exec's stdin pump, if present
+	cmd.WaitDelay = time.Second
 	cmd, err = startCommand(cmd, scope)
 	if scope != nil {
 		scope.CloseFD()
@@ -82,8 +75,6 @@ func run(ctx context.Context, cfg Config, cmd *exec.Cmd, scope *cgroupScope, gro
 	if group != 0 {
 		groupID = group
 	}
-	// When delegated memory.max is active, the kernel enforces the bound and
-	// we do not need to walk /proc. Fall back to the sampled watchdog otherwise.
 	var samples <-chan time.Time
 	if res.MemoryLimitBytes > 0 && (scope == nil || !scope.active) && watchdogAvailable() {
 		ticker := time.NewTicker(cfg.PollInterval)
@@ -100,8 +91,6 @@ func run(ctx context.Context, cfg Config, cmd *exec.Cmd, scope *cgroupScope, gro
 			}
 			killProcessGroup(cmd.Process)
 		} else if scope == nil || !scope.active {
-			// Do not kill the background helper itself: it still needs to
-			// print the resource-limit error to the task's output file.
 			_, pids, _ := readProcessTreeMemory(root, groupID, group)
 			killProcessIDs(pids)
 			_ = cmd.Process.Kill()
@@ -113,7 +102,7 @@ wait:
 	for {
 		select {
 		case res.Err = <-waited:
-			kill(true) // one-shot commands must not leave workers behind
+			kill(true)
 			break wait
 		case <-ctx.Done():
 			res.TimedOut = errors.Is(ctx.Err(), context.DeadlineExceeded)
@@ -134,7 +123,6 @@ wait:
 			if used-res.MemoryLimitBytes >= res.MemoryLimitBytes/4 || now.Sub(overSince) >= cfg.Grace {
 				res.MemoryKilled = true
 				if group == 0 {
-					// Include freshly observed descendants that changed process groups.
 					killProcessIDs(pids)
 				}
 				kill(false)
@@ -150,7 +138,6 @@ wait:
 	}
 	res.ExitCode = cmd.ProcessState.ExitCode()
 
-	// Bound drain time even if an untracked process inherited the output pipe.
 	drainTimer := time.NewTimer(time.Second)
 	defer drainTimer.Stop()
 	select {
@@ -163,7 +150,6 @@ wait:
 	return res
 }
 
-// FormatMemoryKilled returns a model-actionable termination reason.
 func FormatMemoryKilled(peakBytes, limitBytes int64, byCgroup bool) string {
 	const mib = 1 << 20
 	if byCgroup {

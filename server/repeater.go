@@ -21,7 +21,7 @@ import (
 )
 
 const (
-	repeaterMaxBody        = 2 << 20 // 2 MiB, for both the JSON request and response preview
+	repeaterMaxBody        = 2 << 20
 	repeaterDefaultTimeout = 30_000
 	repeaterMinTimeout     = 1_000
 	repeaterMaxTimeout     = 120_000
@@ -65,14 +65,12 @@ func (s *Server) sendRepeater(w http.ResponseWriter, r *http.Request) {
 	var in repeaterSendRequest
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, repeaterMaxBody))
 	if err := dec.Decode(&in); err != nil {
-		writeErr(w, http.StatusBadRequest, "请求体无效")
+		writeErr(w, http.StatusBadRequest, "Invalid request body")
 		return
 	}
-	// Reject a second JSON value (or oversized trailing data) instead of silently
-	// accepting bytes beyond the documented 2 MiB request limit.
 	var extra any
 	if err := dec.Decode(&extra); err != io.EOF {
-		writeErr(w, http.StatusBadRequest, "请求体无效")
+		writeErr(w, http.StatusBadRequest, "Invalid request body")
 		return
 	}
 
@@ -81,36 +79,34 @@ func (s *Server) sendRepeater(w http.ResponseWriter, r *http.Request) {
 		method = strings.ToUpper(strings.TrimSpace(*in.Method))
 	}
 	if method == "" {
-		writeErr(w, http.StatusBadRequest, "HTTP 方法不能为空")
+		writeErr(w, http.StatusBadRequest, "HTTP method cannot be empty")
 		return
 	}
 	switch method {
 	case http.MethodGet, http.MethodPost, http.MethodPut, http.MethodPatch,
 		http.MethodDelete, http.MethodHead, http.MethodOptions:
 	default:
-		writeErr(w, http.StatusBadRequest, "不支持的 HTTP 方法")
+		writeErr(w, http.StatusBadRequest, "Unsupported HTTP method")
 		return
 	}
 
 	switch in.HTTPVersion {
 	case "", "HTTP/1.1", "HTTP/2.0":
 	default:
-		writeErr(w, http.StatusBadRequest, "当前支持 HTTP/1.1 和 HTTP/2.0")
+		writeErr(w, http.StatusBadRequest, "Currently supports HTTP/1.1 and HTTP/2.0")
 		return
 	}
 
 	rawURL := strings.TrimSpace(in.URL)
 	if rawURL == "" {
-		writeErr(w, http.StatusBadRequest, "url 必填")
+		writeErr(w, http.StatusBadRequest, "url is required")
 		return
 	}
 	target, err := parseRepeaterURL(rawURL)
 	if err != nil {
-		writeErr(w, http.StatusBadRequest, "仅支持绝对 http/https URL")
+		writeErr(w, http.StatusBadRequest, "Only absolute http/https URLs are supported")
 		return
 	}
-	// This check is needed even when a proxy is used: the proxy must remain usable
-	// for normal targets, while obvious literal metadata/loopback URLs stay blocked.
 	if err := repeaterCheckURL(target.origin); err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
@@ -139,7 +135,7 @@ func (s *Server) sendRepeater(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, method, target.origin.String(), body)
 	if err != nil {
-		writeErr(w, http.StatusBadRequest, "构造请求失败")
+		writeErr(w, http.StatusBadRequest, "Failed to build request")
 		return
 	}
 	req.URL = target.requestURL()
@@ -153,8 +149,6 @@ func (s *Server) sendRepeater(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		if strings.EqualFold(name, "Host") {
-			// Host is a special Request field, but retaining it in Header too makes
-			// the editor semantics explicit; net/http uses req.Host on the wire.
 			req.Host = strings.TrimSpace(value)
 			req.Header.Set("Host", strings.TrimSpace(value))
 			continue
@@ -165,8 +159,6 @@ func (s *Server) sendRepeater(w http.ResponseWriter, r *http.Request) {
 	transport := s.repeaterTransport(useRecordingProxy, in.InsecureSkipVerify)
 	if in.HTTPVersion != "" {
 		tr := transport.(*http.Transport)
-		// Keep TLS ALPN consistent with the explicit protocol, even when an
-		// inherited transport previously advertised h2.
 		if tr.TLSClientConfig == nil {
 			tr.TLSClientConfig = &tls.Config{}
 		} else {
@@ -196,19 +188,17 @@ func (s *Server) sendRepeater(w http.ResponseWriter, r *http.Request) {
 		Transport: transport,
 		CheckRedirect: func(next *http.Request, via []*http.Request) error {
 			if len(via) >= 10 {
-				return errors.New("重定向次数过多")
+				return errors.New("Too many redirects")
 			}
 			if err := repeaterCheckURL(next.URL); err != nil {
 				return err
 			}
 			if len(via) > 0 && !strings.EqualFold(next.URL.Host, via[0].URL.Host) {
-				return fmt.Errorf("拒绝跨主机重定向（%s → %s）", via[0].URL.Host, next.URL.Host)
+				return fmt.Errorf("Refused cross-host redirect (%s -> %s)", via[0].URL.Host, next.URL.Host)
 			}
 			return nil
 		},
 	}
-	// Each send owns its transport. Registered before Body.Close so idle
-	// connections are released after the response body, including on errors.
 	defer client.CloseIdleConnections()
 
 	started := time.Now()
@@ -231,8 +221,6 @@ func (s *Server) sendRepeater(w http.ResponseWriter, r *http.Request) {
 		Headers: resp.Header.Clone(), URL: respURL,
 	}
 	if method != http.MethodHead {
-		// Read one byte beyond the cap so truncation is exact. The MVP keeps the
-		// preview as UTF-8 text; invalid bytes are replaced instead of base64.
 		data, readErr := io.ReadAll(io.LimitReader(resp.Body, repeaterMaxBody+1))
 		if len(data) > repeaterMaxBody {
 			out.BodyTruncated = true
@@ -241,7 +229,7 @@ func (s *Server) sendRepeater(w http.ResponseWriter, r *http.Request) {
 		out.Body = repeaterBodyText(data)
 		out.BodyBytes = len(data)
 		if readErr != nil && !errors.Is(readErr, io.EOF) {
-			out.Error = "读取响应失败: " + readErr.Error()
+			out.Error = "Failed to read response: " + readErr.Error()
 		}
 	}
 	out.ElapsedMs = time.Since(started).Milliseconds()
@@ -272,10 +260,6 @@ func (t *repeaterTargetURL) requestURL() *url.URL {
 	return &u
 }
 
-// parseRepeaterURL validates the scheme and authority while preserving the raw
-// request-target (path and query). Normal targets keep Opaque empty so net/http
-// handles proxies, redirects and HTTP/2 natively; Opaque is only engaged when
-// rawPath contains characters that net/url would percent-encode or reject.
 func parseRepeaterURL(rawURL string) (*repeaterTargetURL, error) {
 	for i := range len(rawURL) {
 		if rawURL[i] < 0x20 || rawURL[i] == 0x7f {
@@ -355,10 +339,6 @@ func parseRepeaterURL(rawURL string) (*repeaterTargetURL, error) {
 	}, nil
 }
 
-// repeaterBodyText keeps the response preview as text for the MVP. Invalid
-// UTF-8 and NUL bytes are replaced so a binary response cannot inject control
-// characters into the JSON/UI raw view; the original bytes are not base64
-// encoded and the preview remains bounded by repeaterMaxBody.
 func repeaterBodyText(data []byte) string {
 	text := string(bytes.ToValidUTF8(data, []byte("�")))
 	return strings.ReplaceAll(text, "\x00", "�")
@@ -381,24 +361,16 @@ func (s *Server) repeaterTransport(useRecordingProxy, insecure bool) http.RoundT
 		} else {
 			transport = &http.Transport{}
 		}
-		// "Direct" means direct even if the process inherited HTTP_PROXY. The
-		// configured recording/global proxy paths are handled above explicitly.
 		transport.Proxy = nil
 	}
 	transport = transport.Clone()
-	// Keep response bytes faithful and make body_bytes match what was received;
-	// transparent gzip decompression would otherwise obscure both values.
 	transport.DisableCompression = true
-	// Use the request's timeout_ms budget instead of inherited phase deadlines.
 	transport.TLSHandshakeTimeout = 0
 	transport.ExpectContinueTimeout = 0
 	if !proxied {
-		// Clear a custom TLS dialer before installing the guarded dialer; when
-		// DialTLSContext is set, net/http bypasses DialContext entirely.
 		transport.DialTLSContext = nil
 		transport.DialTLS = nil
 		transport.Dial = nil
-		// Let the request context enforce timeout_ms for the entire dial.
 		transport.DialContext = (&net.Dialer{
 			KeepAlive: 30 * time.Second,
 			Control:   repeaterBlockSensitiveDial,
@@ -425,8 +397,6 @@ func repeaterCheckURL(u *url.URL) error {
 		return nil
 	}
 	host := strings.TrimSuffix(strings.TrimSpace(u.Hostname()), ".")
-	// URL.Hostname may retain an IPv6 zone (for example fe80::1%eth0); the
-	// zone is not part of the address classification.
 	if zone := strings.IndexByte(host, '%'); zone >= 0 {
 		host = host[:zone]
 	}
@@ -435,19 +405,15 @@ func repeaterCheckURL(u *url.URL) error {
 		var ok bool
 		ip, ok = repeaterParseLegacyIPv4(host)
 		if !ok {
-			return fmt.Errorf("拒绝无法解析的数字主机地址 %q", host)
+			return fmt.Errorf("Refused unparseable numeric host address %q", host)
 		}
 	}
 	if strings.EqualFold(host, "localhost") || (ip != nil && repeaterIsBlockedDialIP(ip)) {
-		return fmt.Errorf("拒绝访问本机/链路本地地址（如确需访问本机服务，设置 %s=1）", repeaterAllowLocalEnv)
+		return fmt.Errorf("Access to localhost/link-local address denied (set %s=1 if access to local services is required)", repeaterAllowLocalEnv)
 	}
 	return nil
 }
 
-// repeaterLooksNumericHost identifies the legacy numeric spellings accepted by
-// common proxy/resolver implementations (decimal, octal, hexadecimal and
-// dotted inet_aton forms). A numeric-looking value that fails to parse is
-// rejected instead of being handed to a proxy for its own interpretation.
 func repeaterLooksNumericHost(host string) bool {
 	if host == "" || host[0] < '0' || host[0] > '9' {
 		return false
@@ -466,8 +432,6 @@ func repeaterLooksNumericHost(host string) bool {
 	return true
 }
 
-// repeaterParseLegacyIPv4 follows inet_aton's 1-, 2-, 3- and 4-part IPv4
-// notation. Parts with a leading zero are octal and parts with 0x are hex.
 func repeaterParseLegacyIPv4(host string) (net.IP, bool) {
 	parts := strings.Split(host, ".")
 	if len(parts) < 1 || len(parts) > 4 {
@@ -543,10 +507,10 @@ func repeaterBlockSensitiveDial(_, address string, _ syscall.RawConn) error {
 	}
 	ip := net.ParseIP(host)
 	if ip == nil {
-		return fmt.Errorf("无法解析目标地址 %q", host)
+		return fmt.Errorf("Unable to parse target address %q", host)
 	}
 	if repeaterIsBlockedDialIP(ip) {
-		return fmt.Errorf("拒绝访问本机/链路本地地址 %s（如确需访问本机服务，设置 %s=1）", ip, repeaterAllowLocalEnv)
+		return fmt.Errorf("Access to localhost/link-local address %s denied (set %s=1 if access to local services is required)", ip, repeaterAllowLocalEnv)
 	}
 	return nil
 }
@@ -561,7 +525,7 @@ func repeaterRedactError(err error) string {
 		if urlErr.Err != nil {
 			return fmt.Sprintf("%s %s: %s", urlErr.Op, host, urlErr.Err)
 		}
-		return fmt.Sprintf("%s %s: 未知错误", urlErr.Op, host)
+		return fmt.Sprintf("%s %s: unknown error", urlErr.Op, host)
 	}
 	return err.Error()
 }

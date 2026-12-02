@@ -90,7 +90,6 @@ func TestEgressProbeSettingsPersistence(t *testing.T) {
 		}
 		assertResponse(http.MethodGet, "", custom)
 	}
-	// A fresh manager must read the persisted value, without sharing runtime state.
 	reloaded := proxyTestManager(t)
 	if got := reloaded.egressProbes(); !reflect.DeepEqual(got, []string{custom}) {
 		t.Fatalf("reloaded probes=%v", got)

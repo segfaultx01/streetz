@@ -9,7 +9,6 @@ import (
 	"time"
 )
 
-// InterceptRule is one row of intercept_rules.
 type InterceptRule struct {
 	ID             int64     `json:"id"`
 	Name           string    `json:"name"`
@@ -27,7 +26,6 @@ type InterceptRule struct {
 	UpdatedAt      time.Time `json:"updated_at"`
 }
 
-// InterceptPending is one row of intercept_pending.
 type InterceptPending struct {
 	ID             int64           `json:"id"`
 	RuleID         *int64          `json:"rule_id"`
@@ -38,7 +36,7 @@ type InterceptPending struct {
 	ToolInput      json.RawMessage `json:"tool_input"`
 	Status         string          `json:"status"`
 	DecisionSource string          `json:"decision_source"`
-	Reason         string          `json:"reason"` // 规则 message 或模型判定理由(前缀 [模型])
+	Reason         string          `json:"reason"`
 	DecidedAt      *time.Time      `json:"decided_at"`
 	CreatedAt      time.Time       `json:"created_at"`
 }
@@ -54,7 +52,6 @@ func scanInterceptRule(row interface{ Scan(...any) error }) (InterceptRule, erro
 	return r, err
 }
 
-// ListInterceptRules returns all rules ordered by priority DESC then id.
 func (d *DB) ListInterceptRules() ([]InterceptRule, error) {
 	rows, err := d.Query(`SELECT ` + interceptRuleCols + ` FROM intercept_rules ORDER BY priority DESC, id`)
 	if err != nil {
@@ -72,7 +69,6 @@ func (d *DB) ListInterceptRules() ([]InterceptRule, error) {
 	return out, rows.Err()
 }
 
-// CreateInterceptRule inserts a new rule.
 func (d *DB) CreateInterceptRule(name, matchTarget, matchType, pattern, action, message string, priority int, enabled bool, timeoutEnabled bool, timeoutSeconds int, timeoutAction string) (InterceptRule, error) {
 	row := d.QueryRow(`
 INSERT INTO intercept_rules(name, enabled, priority, match_target, match_type, pattern, action, message, timeout_enabled, timeout_seconds, timeout_action)
@@ -82,7 +78,6 @@ RETURNING `+interceptRuleCols,
 	return scanInterceptRule(row)
 }
 
-// UpdateInterceptRule replaces all editable fields of an existing rule.
 func (d *DB) UpdateInterceptRule(id int64, name, matchTarget, matchType, pattern, action, message string, priority int, enabled bool, timeoutEnabled bool, timeoutSeconds int, timeoutAction string) (InterceptRule, error) {
 	row := d.QueryRow(`
 UPDATE intercept_rules
@@ -95,21 +90,16 @@ RETURNING `+interceptRuleCols,
 	return scanInterceptRule(row)
 }
 
-// DeleteInterceptRule removes a rule.
 func (d *DB) DeleteInterceptRule(id int64) error {
 	_, err := d.Exec(`DELETE FROM intercept_rules WHERE id=$1`, id)
 	return err
 }
 
-// ToggleInterceptRule flips the enabled state of a rule.
 func (d *DB) ToggleInterceptRule(id int64, enabled bool) error {
 	_, err := d.Exec(`UPDATE intercept_rules SET enabled=$2 WHERE id=$1`, id, enabled)
 	return err
 }
 
-// CreateInterceptPending inserts a pending approval record and returns its ID.
-// convID == 0 → conversation_id stored as NULL (background task).
-// taskID == "" → task_id stored as NULL.
 func (d *DB) CreateInterceptPending(ruleID, convID int64, taskID, agentName, toolName string, input []byte, reason string, audits ...*InterceptAudit) (int64, error) {
 	raw := json.RawMessage(input)
 	if len(raw) == 0 {
@@ -123,7 +113,6 @@ func (d *DB) CreateInterceptPending(ruleID, convID int64, taskID, agentName, too
 	if taskID != "" {
 		taskIDPtr = &taskID
 	}
-	// ruleID == 0 → NULL: the LLM fallback judge has no owning rule.
 	var ruleIDPtr *int64
 	if ruleID != 0 {
 		ruleIDPtr = &ruleID
@@ -136,16 +125,11 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
 	return id, err
 }
 
-// DecideInterceptPending updates a pending record's status (allowed/denied/timeout).
 func (d *DB) DecideInterceptPending(id int64, status string) error {
 	_, err := d.Exec(`UPDATE intercept_pending SET status=$2, decided_at=NOW() WHERE id=$1`, id, status)
 	return err
 }
 
-// CreateDecidedIntercept inserts an intercept_pending row ALREADY in a final state
-// (status = 'allowed' | 'denied'), decided_at stamped now. Used to log allow/deny
-// rule matches for observability — they don't block and need no user action, so unlike
-// CreateInterceptPending (which starts 'pending') this records the outcome directly.
 func (d *DB) CreateDecidedIntercept(ruleID, convID int64, taskID, agentName, toolName string, input []byte, status, reason string, audits ...*InterceptAudit) (int64, error) {
 	raw := json.RawMessage(input)
 	if len(raw) == 0 {
@@ -159,7 +143,6 @@ func (d *DB) CreateDecidedIntercept(ruleID, convID int64, taskID, agentName, too
 	if taskID != "" {
 		taskIDPtr = &taskID
 	}
-	// ruleID == 0 → NULL: the LLM fallback judge has no owning rule.
 	var ruleIDPtr *int64
 	if ruleID != 0 {
 		ruleIDPtr = &ruleID
@@ -179,7 +162,6 @@ func scanInterceptPending(s interface{ Scan(...any) error }, p *InterceptPending
 		&p.ToolName, &p.ToolInput, &p.Status, &p.Reason, &p.DecidedAt, &p.CreatedAt, &p.DecisionSource)
 }
 
-// ListPendingIntercepts returns all unresolved approval requests, newest first.
 func (d *DB) ListPendingIntercepts() ([]InterceptPending, error) {
 	rows, err := d.Query(`SELECT ` + interceptPendingCols + ` FROM intercept_pending WHERE status='pending' ORDER BY created_at DESC`)
 	if err != nil {
@@ -197,8 +179,6 @@ func (d *DB) ListPendingIntercepts() ([]InterceptPending, error) {
 	return out, rows.Err()
 }
 
-// ListPendingInterceptsByTask returns unresolved approval requests for one task,
-// newest first.
 func (d *DB) ListPendingInterceptsByTask(taskID string) ([]InterceptPending, error) {
 	rows, err := d.Query(`SELECT `+interceptPendingCols+` FROM intercept_pending WHERE status='pending' AND task_id=$1 ORDER BY created_at DESC`, taskID)
 	if err != nil {
@@ -216,14 +196,11 @@ func (d *DB) ListPendingInterceptsByTask(taskID string) ([]InterceptPending, err
 	return out, rows.Err()
 }
 
-// InterceptPendingSummary is a lightweight snapshot of unresolved approval
-// requests without loading tool_input JSONB or historical rows.
 type InterceptPendingSummary struct {
 	Count      int      `json:"count"`
 	AgentNames []string `json:"agent_names,omitempty"`
 }
 
-// CountPendingIntercepts returns the number of unresolved approval requests.
 func (d *DB) CountPendingIntercepts() (int, error) {
 	var count int
 	if err := d.QueryRow(`SELECT COUNT(*) FROM intercept_pending WHERE status='pending'`).Scan(&count); err != nil {
@@ -232,8 +209,6 @@ func (d *DB) CountPendingIntercepts() (int, error) {
 	return count, nil
 }
 
-// TaskPendingInterceptSummary returns the pending count and distinct agent names
-// awaiting approval for one task.
 func (d *DB) TaskPendingInterceptSummary(taskID string) (InterceptPendingSummary, error) {
 	rows, err := d.Query(`SELECT agent_name, COUNT(*) FROM intercept_pending WHERE status='pending' AND task_id=$1 GROUP BY agent_name ORDER BY agent_name`, taskID)
 	if err != nil {
@@ -255,7 +230,6 @@ func (d *DB) TaskPendingInterceptSummary(taskID string) (InterceptPendingSummary
 	return out, rows.Err()
 }
 
-// GetInterceptPending returns one pending record (nil if absent).
 func (d *DB) GetInterceptPending(id int64) (*InterceptPending, error) {
 	var p InterceptPending
 	err := scanInterceptPending(
@@ -268,7 +242,6 @@ func (d *DB) GetInterceptPending(id int64) (*InterceptPending, error) {
 	return &p, err
 }
 
-// InterceptApprovalRow is intercept_pending enriched with conversation and rule info.
 type InterceptApprovalRow struct {
 	InterceptPending
 	ConvTitle    string `json:"conv_title"`
@@ -284,12 +257,11 @@ func scanInterceptApprovalRow(rows interface{ Scan(...any) error }, r *Intercept
 	)
 }
 
-// Keep legacy rows without decision_source consistent with their displayed source.
 const approvalDecisionSource = `CASE
- WHEN ip.audit->>'decision_reason' LIKE '人工允许%' OR ip.audit->>'decision_reason' LIKE '人工拒绝%' THEN 'manual'
+ WHEN ip.audit->>'decision_reason' LIKE 'Manually allowed%' OR ip.audit->>'decision_reason' LIKE 'Manually rejected%' THEN 'manual'
  ELSE COALESCE(NULLIF(ip.decision_source,''), CASE
    WHEN ip.rule_id IS NOT NULL THEN 'rule'
-   WHEN ip.reason LIKE '[模型]%' THEN 'model' ELSE 'unknown' END)
+   WHEN ip.reason LIKE '[Model]%' THEN 'model' ELSE 'unknown' END)
  END`
 
 const approvalRowColumns = `ip.id, ip.rule_id, ip.conversation_id, ip.task_id, ip.agent_name,
@@ -314,7 +286,7 @@ func interceptSource(ruleID int64, reason string) string {
 	if ruleID != 0 {
 		return "rule"
 	}
-	if strings.HasPrefix(reason, "[模型]") {
+	if strings.HasPrefix(reason, "[Model]") {
 		return "model"
 	}
 	return "unknown"
@@ -331,8 +303,6 @@ func firstAudit(audits []*InterceptAudit) any {
 	return raw
 }
 
-// ListAllIntercepts returns up to limit intercept_pending rows (newest first)
-// joined with conversation and rule info.
 func (d *DB) ListAllIntercepts(limit int) ([]InterceptApprovalRow, error) {
 	rows, err := d.Query(approvalRowSelect+` ORDER BY ip.created_at DESC LIMIT $1`, limit)
 	if err != nil {
@@ -350,20 +320,14 @@ func (d *DB) ListAllIntercepts(limit int) ([]InterceptApprovalRow, error) {
 	return out, rows.Err()
 }
 
-// InterceptApprovalFilter combines status, decision-source and literal substring search.
-// Empty fields include all values.
 type InterceptApprovalFilter struct {
 	Status         string
 	DecisionSource string
 	Search         string
-	CreatedFrom    string // inclusive UTC calendar date, YYYY-MM-DD
-	CreatedTo      string // inclusive UTC calendar date, YYYY-MM-DD
+	CreatedFrom    string
+	CreatedTo      string
 }
 
-// InterceptApprovalPage is one 1-based page of approval history.
-// When TotalApproximate is true, Total is either a PostgreSQL table-size
-// estimate (unfiltered large table) or a lower bound (TotalCapped == true)
-// rather than an exact full-table count.
 type InterceptApprovalPage struct {
 	Items            []InterceptApprovalRow
 	Total            int
@@ -372,22 +336,16 @@ type InterceptApprovalPage struct {
 	HasMore          bool
 }
 
-// interceptExactCountCap bounds exact COUNT(*) scans so large tables never
-// trigger unbounded full scans on every poll. Tests may override it.
 var interceptExactCountCap = 10000
 
-// ListAllInterceptsPage returns one 1-based page and matching count metadata.
 func (d *DB) ListAllInterceptsPage(page, size int, filter InterceptApprovalFilter) (InterceptApprovalPage, error) {
 	return d.listInterceptsPage("", page, size, filter)
 }
 
-// ListTaskIntercepts returns all intercept_pending rows for a specific task (newest first).
 func (d *DB) ListTaskIntercepts(taskID string) ([]InterceptApprovalRow, error) {
 	return d.ListTaskInterceptsLimit(taskID, 0)
 }
 
-// ListTaskInterceptsLimit returns up to limit intercept_pending rows for a
-// specific task (newest first). limit <= 0 returns all rows.
 func (d *DB) ListTaskInterceptsLimit(taskID string, limit int) ([]InterceptApprovalRow, error) {
 	q := approvalRowSelect + ` WHERE ip.task_id=$1 ORDER BY ip.created_at DESC, ip.id DESC`
 	args := []any{taskID}
@@ -411,13 +369,10 @@ func (d *DB) ListTaskInterceptsLimit(taskID string, limit int) ([]InterceptAppro
 	return out, rows.Err()
 }
 
-// ListTaskInterceptsPage is the paginated variant of ListTaskIntercepts.
 func (d *DB) ListTaskInterceptsPage(taskID string, page, size int, filter InterceptApprovalFilter) (InterceptApprovalPage, error) {
 	return d.listInterceptsPage(taskID, page, size, filter)
 }
 
-// estimateInterceptTableRows reads PostgreSQL's live row estimate for
-// intercept_pending without scanning the table.
 func (d *DB) estimateInterceptTableRows() (int64, error) {
 	var relTuples, liveTuples, deadTuples int64
 	err := d.QueryRow(`
@@ -478,12 +433,11 @@ func (d *DB) listInterceptsPage(taskID string, page, size int, filter InterceptA
 	if strings.HasPrefix(search, "#") {
 		id, err := strconv.ParseInt(strings.TrimPrefix(search, "#"), 10, 64)
 		if err != nil || id <= 0 {
-			return InterceptApprovalPage{}, fmt.Errorf("审批编号必须为 # 后接正整数")
+			return InterceptApprovalPage{}, fmt.Errorf("Approval ID must be # followed by a positive integer")
 		}
 		add("ip.id", strconv.FormatInt(id, 10))
 	} else if search != "" {
 		hasTextSearch = true
-		// Treat SQL LIKE metacharacters literally, including URL percent escapes.
 		pattern := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(search)
 		args = append(args, "%"+pattern+"%")
 		like := "$" + fmt.Sprint(len(args))
@@ -542,8 +496,6 @@ func (d *DB) listInterceptsPage(taskID string, page, size int, filter InterceptA
 	if hasMore {
 		out = out[:size]
 	}
-	// Fast path: when we already hit the end of the result set on a non-empty
-	// page (or page 1), the exact total is known without a separate COUNT query.
 	if !hasMore && (len(out) > 0 || offset == 0) {
 		return InterceptApprovalPage{
 			Items:   out,
@@ -556,8 +508,6 @@ func (d *DB) listInterceptsPage(taskID string, page, size int, filter InterceptA
 	if capLimit < offset+size {
 		capLimit = offset + size
 	}
-	// For large unfiltered global queries, use PostgreSQL's catalog estimate
-	// instead of scanning the entire intercept_pending table.
 	if len(conditions) == 0 {
 		if est, estErr := d.estimateInterceptTableRows(); estErr == nil && est > int64(capLimit) {
 			total := int(est)

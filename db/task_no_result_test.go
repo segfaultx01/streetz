@@ -28,7 +28,6 @@ func TestCountQualifyingFindings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The case's severity overrides the high/medium/low original reports.
 	if _, err := d.Exec(`UPDATE finding_cases SET severity='medium' WHERE id=$1`, caseID); err != nil {
 		t.Fatal(err)
 	}
@@ -57,7 +56,6 @@ func TestCountQualifyingFindings(t *testing.T) {
 			t.Errorf("inherited findings counted: %d, %v", got, err)
 		}
 	}
-	// A case with only false-positive observations contributes nothing.
 	if _, err := d.Exec(`UPDATE findings SET status='false_positive' WHERE id=ANY($1)`, ids[:3]); err != nil {
 		t.Fatal(err)
 	}
@@ -136,8 +134,6 @@ func TestNoResultPersistenceGuardAndLegacyArchive(t *testing.T) {
 	}
 }
 
-// Register close first so all test data (including non-cascading notification
-// events) is removed before the database connection is closed.
 func noResultTestDB(t *testing.T) (*DB, *Task) {
 	t.Helper()
 	d, err := Open(testDSN(t))
@@ -165,8 +161,6 @@ func noResultTestDB(t *testing.T) (*DB, *Task) {
 	return d, task
 }
 
-// Observe an actual PostgreSQL lock wait before starting the 500ms assertion,
-// rather than assuming the goroutine has been scheduled by then.
 func waitForNoResultLockWait(t *testing.T, d *DB, blockerPID int) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)

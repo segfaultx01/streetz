@@ -69,11 +69,11 @@ func TestInterceptFilterHTTP(t *testing.T) {
 	}
 	baseline := basePage.Total
 	for _, state := range []string{"pending", "allowed", "denied", "timeout"} {
-		if _, err := d.CreateDecidedIntercept(0, 0, scope, "test", "Bash", []byte(`{}`), state, "[模型] fixture"); err != nil {
+		if _, err := d.CreateDecidedIntercept(0, 0, scope, "test", "Bash", []byte(`{}`), state, "[Model] fixture"); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := d.CreateDecidedIntercept(0, 0, scope+"-other", "test", "Bash", []byte(`{}`), "denied", "[模型] fixture"); err != nil {
+	if _, err := d.CreateDecidedIntercept(0, 0, scope+"-other", "test", "Bash", []byte(`{}`), "denied", "[Model] fixture"); err != nil {
 		t.Fatal(err)
 	}
 	do := func(path string, auth bool) *httptest.ResponseRecorder {
@@ -101,7 +101,6 @@ func TestInterceptFilterHTTP(t *testing.T) {
 				t.Fatalf("invalid filter %s: %d %s", query, rec.Code, rec.Body.String())
 			}
 		}
-		// Filtering without explicit page parameters must still apply the filters.
 		rec := do(base+"?status=denied&decision_source=model", true)
 		var body struct {
 			Items []db.InterceptApprovalRow `json:"items"`
@@ -145,8 +144,6 @@ func TestInterceptFilterHTTP(t *testing.T) {
 		}
 	}
 
-	// Pending summary endpoints must require auth and return lightweight counts
-	// without historical rows.
 	if rec := do("/api/intercept/pending/summary", false); rec.Code != 401 {
 		t.Fatalf("unprotected summary: %d", rec.Code)
 	}
@@ -173,7 +170,6 @@ func TestInterceptFilterHTTP(t *testing.T) {
 		t.Fatalf("task pending: %d %s", rec.Code, rec.Body.String())
 	}
 
-	// Unpaginated task history must stay bounded so large tasks never dump full history.
 	bigScope := scope + "-cap"
 	t.Cleanup(func() { _, _ = d.Exec(`DELETE FROM intercept_pending WHERE task_id=$1`, bigScope) })
 	if _, err := d.Exec(`

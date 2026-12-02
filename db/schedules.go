@@ -9,8 +9,6 @@ import (
 	"time"
 )
 
-// TaskSchedule is a persisted calendar window controlling one or more tasks.
-// Weekdays is kept as JSON text so the API can expose a stable []int shape.
 type TaskSchedule struct {
 	ID               int64      `json:"id"`
 	Name             string     `json:"name"`
@@ -80,41 +78,41 @@ func scanSchedule(sc interface{ Scan(...any) error }) (*TaskSchedule, error) {
 func normalizeScheduleInput(in TaskScheduleInput) (TaskScheduleInput, error) {
 	in.Name = strings.TrimSpace(in.Name)
 	if in.Name == "" {
-		return in, fmt.Errorf("计划名称不能为空")
+		return in, fmt.Errorf("Schedule name is required")
 	}
 	if in.TimezoneMode == "" {
 		in.TimezoneMode = "beijing"
 	}
 	if in.TimezoneMode != "beijing" && in.TimezoneMode != "system" {
-		return in, fmt.Errorf("时区必须选择北京时间或系统当前时区")
+		return in, fmt.Errorf("Choose Beijing time or the system time zone")
 	}
 	if in.ScheduleType != "once" && in.ScheduleType != "weekly" {
-		return in, fmt.Errorf("规则必须选择一次性或按周")
+		return in, fmt.Errorf("Choose a one-time or weekly schedule")
 	}
 	if _, err := time.Parse("15:04", in.StartTime); err != nil {
-		return in, fmt.Errorf("开始时间格式不正确，请使用 HH:MM")
+		return in, fmt.Errorf("Invalid start time. Use HH:MM")
 	}
 	if in.EndTime != "" && in.EndTime != "24:00" {
 		if _, err := time.Parse("15:04", in.EndTime); err != nil {
-			return in, fmt.Errorf("结束时间格式不正确，请使用 HH:MM")
+			return in, fmt.Errorf("Invalid end time. Use HH:MM")
 		}
 	}
 	if in.ScheduleType == "once" {
 		if _, err := time.Parse("2006-01-02", in.RunDate); err != nil {
-			return in, fmt.Errorf("开始日期格式不正确")
+			return in, fmt.Errorf("Invalid start date")
 		}
 		if in.EndDate != "" {
 			startDate, _ := time.Parse("2006-01-02", in.RunDate)
 			endDate, err := time.Parse("2006-01-02", in.EndDate)
 			if err != nil {
-				return in, fmt.Errorf("截止日期格式不正确")
+				return in, fmt.Errorf("Invalid end date")
 			}
 			if endDate.Before(startDate) {
-				return in, fmt.Errorf("截止日期不能早于开始日期")
+				return in, fmt.Errorf("End date cannot be before start date")
 			}
 			if endDate.Equal(startDate) && in.EndTime != "" && in.EndTime != "24:00" {
 				if in.EndTime <= in.StartTime {
-					return in, fmt.Errorf("同一天的结束时间必须晚于开始时间")
+					return in, fmt.Errorf("End time must be after start time on the same day")
 				}
 			}
 		}
@@ -123,12 +121,12 @@ func normalizeScheduleInput(in TaskScheduleInput) (TaskScheduleInput, error) {
 		seen := map[int]bool{}
 		for _, day := range in.Weekdays {
 			if day < 1 || day > 7 || seen[day] {
-				return in, fmt.Errorf("星期选择必须为周一至周日且不能重复")
+				return in, fmt.Errorf("Choose each weekday at most once, from Monday to Sunday")
 			}
 			seen[day] = true
 		}
 		if len(in.Weekdays) == 0 {
-			return in, fmt.Errorf("按周计划至少选择一天")
+			return in, fmt.Errorf("Select at least one weekday")
 		}
 		sort.Ints(in.Weekdays)
 		in.RunDate = ""
@@ -137,12 +135,12 @@ func normalizeScheduleInput(in TaskScheduleInput) (TaskScheduleInput, error) {
 	seenTasks := map[int64]bool{}
 	for _, id := range in.TaskIDs {
 		if id <= 0 || seenTasks[id] {
-			return in, fmt.Errorf("绑定任务编号无效或重复")
+			return in, fmt.Errorf("Linked task IDs are invalid or duplicated")
 		}
 		seenTasks[id] = true
 	}
 	if len(in.TaskIDs) > 100 {
-		return in, fmt.Errorf("最多选择100个任务")
+		return in, fmt.Errorf("Select up to 100 tasks")
 	}
 	return in, nil
 }
@@ -181,14 +179,14 @@ VALUES ($1,$2,$3,$4,NULLIF($5,'')::date,NULLIF($6,'')::date,$7,$8::time,NULLIF($
 	}
 	for _, taskID := range in.TaskIDs {
 		if taskID <= 0 {
-			return nil, fmt.Errorf("task_id 无效")
+			return nil, fmt.Errorf("Invalid task ID")
 		}
 		var exists bool
 		if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM tasks WHERE id=$1 AND deleted_at IS NULL)`, taskID).Scan(&exists); err != nil || !exists {
 			if err != nil {
 				return nil, err
 			}
-			return nil, fmt.Errorf("任务 #%d 不存在", taskID)
+			return nil, fmt.Errorf("Task #%d does not exist", taskID)
 		}
 		if _, err := tx.Exec(`INSERT INTO task_schedule_tasks(schedule_id,task_id) VALUES($1,$2)`, s.ID, taskID); err != nil {
 			return nil, err
@@ -317,8 +315,6 @@ func (d *DB) MarkTaskScheduleManual(id int64) error {
 	return err
 }
 
-// ScheduleRunStats summarizes completed schedule window entries for list views.
-// The scheduler records one "running" history entry whenever a new window opens.
 type ScheduleRunStats struct {
 	RunCount  int        `json:"run_count"`
 	LastRunAt *time.Time `json:"last_run_at,omitempty"`
@@ -337,7 +333,6 @@ func (d *DB) ScheduleRunStats(id int64) (ScheduleRunStats, error) {
 	return stats, err
 }
 
-// TaskScheduleTasks returns all schedule IDs that reference a task.
 func (d *DB) TaskScheduleTasks(taskID int64) ([]int64, error) {
 	rows, err := d.Query(`SELECT schedule_id FROM task_schedule_tasks WHERE task_id=$1 ORDER BY schedule_id`, taskID)
 	if err != nil {
@@ -360,16 +355,12 @@ func (d *DB) SetSchedulePaused(scheduleID, taskID int64, paused bool) error {
 	return err
 }
 
-// TaskPausedBySchedule reads the authoritative task-level pause origin. The
-// scheduler writes this flag when it pauses a task, so callers must use it to
-// distinguish a scheduled pause from a manual pause.
 func (d *DB) TaskPausedBySchedule(taskID int64) (bool, error) {
 	var paused bool
 	err := d.QueryRow(`SELECT schedule_paused FROM tasks WHERE id=$1 AND deleted_at IS NULL`, taskID).Scan(&paused)
 	return paused, err
 }
 
-// ValidateTaskScheduleInput shares validation between task creation and schedules.
 func ValidateTaskScheduleInput(in TaskScheduleInput) error {
 	_, err := normalizeScheduleInput(in)
 	return err
@@ -405,13 +396,11 @@ func (d *DB) ListScheduleHistory(id int64) ([]ScheduleHistory, error) {
 	return items, rows.Err()
 }
 
-// TaskSchedulePatch changes list metadata without resetting execution windows.
 type TaskSchedulePatch struct {
 	Name   *string
 	Remark *string
 }
 
-// UpdateTaskScheduleRemark leaves calendar state and task bindings untouched.
 func (d *DB) UpdateTaskScheduleRemark(id int64, remark string) (*TaskSchedule, error) {
 	return d.UpdateTaskScheduleMetadata(id, TaskSchedulePatch{Remark: &remark})
 }

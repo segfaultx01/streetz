@@ -81,7 +81,6 @@ func TestResumeTaskToolReopensDoneTaskWithOpenIntents(t *testing.T) {
 	if stored.Status != "running" || stored.Paused || stored.CompletedAt != nil {
 		t.Fatalf("stored task = %+v, want status=running paused=false completed_at=nil", stored)
 	}
-	// Existing open intent must still be present in place.
 	node, err := task.Store.GetNode(intentID)
 	if err != nil || node == nil || node.State != "open" {
 		t.Fatalf("open intent after reopen = %+v err=%v, want state=open", node, err)
@@ -160,7 +159,6 @@ func TestResumeTaskToolInMainAgentContextDefaultsAndScopesTaskID(t *testing.T) {
 	s := newAdmissionTestServer(m, nil)
 	ctx := agent.WithRunInfo(context.Background(), agent.RunInfo{TaskID: mustTaskID(t, task1.ID)})
 
-	// Cross-task call from task1 context must be refused.
 	crossIn, _ := json.Marshal(map[string]any{"task_id": task2.ID})
 	crossRes, err := s.toolResumeTask().Call(ctx, crossIn, nil)
 	if err != nil {
@@ -173,7 +171,6 @@ func TestResumeTaskToolInMainAgentContextDefaultsAndScopesTaskID(t *testing.T) {
 		t.Fatalf("task2 status = %q, want done", m.TaskStatus(task2.ID))
 	}
 
-	// Empty task_id in task1 context defaults to task1 and reopens it.
 	selfRes, err := s.toolResumeTask().Call(ctx, json.RawMessage(`{}`), nil)
 	if err != nil {
 		t.Fatal(err)
@@ -195,7 +192,6 @@ func TestSetTaskGoalsAndAddTaskIntentReviveDoneAndPausedTasks(t *testing.T) {
 
 	s := newAdmissionTestServer(m, nil)
 
-	// 1. set_task_goals on a done task (no open goals/intents) writes an open goal and revives it.
 	doneTask, err := m.CreateTask("done for set_task_goals", "old goal", nil, 0, 0)
 	if err != nil {
 		t.Fatal(err)
@@ -231,7 +227,6 @@ func TestSetTaskGoalsAndAddTaskIntentReviveDoneAndPausedTasks(t *testing.T) {
 		t.Fatalf("doneTask HasOpenGoal = %v err=%v, want true", hasOpenGoal, err)
 	}
 
-	// 2. set_task_goals on a paused task clears pause and revives it.
 	if _, err := s.applyTaskControl(doneTask, "pause"); err != nil {
 		t.Fatal(err)
 	}
@@ -253,7 +248,6 @@ func TestSetTaskGoalsAndAddTaskIntentReviveDoneAndPausedTasks(t *testing.T) {
 		t.Fatalf("task still paused after set_task_goals: lifecycle=%+v enginePaused=%v", doneTask.lifecycleSnapshot(), s.engine.IsPaused(doneTask.ID))
 	}
 
-	// 3. add_task_intent on a done task creates an open intent and revives it.
 	intentTask, err := m.CreateTask("done for add_task_intent", "old goal", nil, 0, 0)
 	if err != nil {
 		t.Fatal(err)
@@ -320,7 +314,6 @@ func TestHTTPResumeTaskEndpoint(t *testing.T) {
 		return rec
 	}
 
-	// Missing task → 404.
 	if rec := postResume("999999999"); rec.Code != http.StatusNotFound {
 		t.Fatalf("missing task status = %d body=%s, want 404", rec.Code, rec.Body.String())
 	}
@@ -341,12 +334,10 @@ func TestHTTPResumeTaskEndpoint(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Done task with no open goals/intents → 409.
 	if rec := postResume(task.ID); rec.Code != http.StatusConflict {
 		t.Fatalf("done task with no work status = %d body=%s, want 409", rec.Code, rec.Body.String())
 	}
 
-	// Add an open intent → POST /api/tasks/{id}/resume reopens to 200 running.
 	if _, err := task.Store.AddIntent(map[string]any{"summary": "continue open work"}, 7, nil, "planner"); err != nil {
 		t.Fatal(err)
 	}
@@ -362,12 +353,10 @@ func TestHTTPResumeTaskEndpoint(t *testing.T) {
 		t.Fatalf("resume body = %+v, want id=%s status=running paused=false", body, task.ID)
 	}
 
-	// Already running → 409.
 	if rec := postResume(task.ID); rec.Code != http.StatusConflict {
 		t.Fatalf("already running status = %d body=%s, want 409", rec.Code, rec.Body.String())
 	}
 
-	// Pause then resume → 200 running.
 	if _, err := s.applyTaskControl(task, "pause"); err != nil {
 		t.Fatal(err)
 	}
@@ -389,7 +378,6 @@ func TestAutoAndMainAgentToolResolutionIncludesReopenTools(t *testing.T) {
 	s := New(ctx, m, td, td, td)
 	t.Cleanup(func() { agent.ToolResolve = nil })
 
-	// Verify auto gets resume_task, set_task_goals, add_task_intent via ToolResolve.
 	hostTools, _ := s.hostTools()
 	autoTools := names(agent.ToolResolve(context.Background(), "auto", append(actool.DefaultTools(), hostTools...)))
 	for _, want := range []string{"resume_task", "set_task_goals", "add_task_intent", "pause_task", "add_task_hint"} {
@@ -398,7 +386,6 @@ func TestAutoAndMainAgentToolResolutionIncludesReopenTools(t *testing.T) {
 		}
 	}
 
-	// Verify mainagent gets resume_task alongside set_goals and add_intent.
 	ts := agent.NewToolSet(nil, "human")
 	mainBase := append(ts.MainAgentTools(), hostTools...)
 	mainTools := names(agent.ToolResolve(context.Background(), "mainagent", mainBase))
@@ -407,14 +394,12 @@ func TestAutoAndMainAgentToolResolutionIncludesReopenTools(t *testing.T) {
 			t.Errorf("mainagent missing bound tool %q", want)
 		}
 	}
-	// Verify cross-task-only tools are NOT leaked into mainagent.
 	for _, unwanted := range []string{"set_task_goals", "add_task_intent"} {
 		if _, ok := mainTools[unwanted]; ok {
 			t.Errorf("mainagent should not receive cross-task tool %q", unwanted)
 		}
 	}
 
-	// Verify MCP resume_task can also reopen a done task with open intents.
 	task, err := m.CreateTask("mcp reopen", "goal", nil, 0, 0)
 	if err != nil {
 		t.Fatal(err)

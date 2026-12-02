@@ -25,14 +25,11 @@ func findingPaginationParam(raw string, fallback, upperBound int) int {
 	return value
 }
 
-// findingFilterFromQuery builds the shared findings filter from a request's
-// query string. 列表 / 分组 / 资产树 / 导出走同一份解析,新增筛选项只改这里。
 func findingFilterFromQuery(q url.Values) db.FindingFilter {
 	return db.FindingFilter{
-		Severity:  normFilter(q.Get("severity")),
-		Status:    normFilter(q.Get("status")),
-		VulnClass: normFilter(q.Get("vulnclass")),
-		// task_id(独立于会切到「按任务节点」分支的 task 参数):全局表按任务筛选。
+		Severity:      normFilter(q.Get("severity")),
+		Status:        normFilter(q.Get("status")),
+		VulnClass:     normFilter(q.Get("vulnclass")),
 		TaskID:        normFilter(q.Get("task_id")),
 		Query:         q.Get("q"),
 		Sort:          q.Get("sort"),
@@ -43,8 +40,6 @@ func findingFilterFromQuery(q url.Values) db.FindingFilter {
 	}
 }
 
-// findingAssetTree serves the「按资产」view's left-hand tree: every asset that
-// carries at least one matching finding, plus the ancestors needed to place it.
 func (s *Server) findingAssetTree(w http.ResponseWriter, r *http.Request) {
 	tree, err := s.m.pg.BuildFindingAssetTree(findingFilterFromQuery(r.URL.Query()))
 	if err != nil {
@@ -54,10 +49,6 @@ func (s *Server) findingAssetTree(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, tree)
 }
 
-// findingGroups serves the task-group page used by the global findings view.
-// Findings inside a group continue to use the existing flat findings endpoint,
-// preserving dashboard/export clients and giving every expanded group its own
-// independent page cursor.
 func (s *Server) findingGroups(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	page := findingPaginationParam(q.Get("page"), 1, 0)
@@ -67,9 +58,6 @@ func (s *Server) findingGroups(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	// PostgreSQL owns paused/queued persistence. The live engine adds the same
-	// derived running/idle view used by task DTOs, so finding groups do not lag
-	// behind the task list while an Agent is actively executing.
 	if s.engine != nil {
 		for i := range groups {
 			if groups[i].TaskID == nil {
@@ -91,9 +79,6 @@ func (s *Server) findingGroups(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// deepenFinding creates a high-priority human Worker intent under the finding's
-// original task. The DB write validates and links the live finding node; task
-// admission then revives or queues the task through the shared concurrency path.
 func (s *Server) deepenFinding(w http.ResponseWriter, r *http.Request) {
 	id := int64(atoiDefault(r.PathValue("id"), 0))
 	if id <= 0 {
@@ -107,7 +92,7 @@ func (s *Server) deepenFinding(w http.ResponseWriter, r *http.Request) {
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		var tooLarge *http.MaxBytesError
 		if errors.As(err, &tooLarge) {
-			writeErr(w, http.StatusRequestEntityTooLarge, "请求正文过大")
+			writeErr(w, http.StatusRequestEntityTooLarge, "Request body is too large")
 		} else {
 			writeErr(w, http.StatusBadRequest, "bad json: "+err.Error())
 		}
@@ -150,7 +135,7 @@ func (s *Server) deepenFinding(w http.ResponseWriter, r *http.Request) {
 	audit := db.Activity{
 		Worker:  "system",
 		Kind:    "text",
-		Summary: "人工提交漏洞深入利用意图",
+		Summary: "Manually submitted intent for deep vulnerability exploitation",
 		Detail:  description,
 	}
 	intentID, audit, err := t.Store.AddFindingFollowUpIntent(id, *finding.NodeID, description, audit)
@@ -170,14 +155,8 @@ func (s *Server) deepenFinding(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	// The audit row committed atomically with the intent. Publish that exact row;
-	// emitActivity would insert a second copy and break DB/SSE correspondence.
 	s.engine.Broadcaster().Publish(t.ID, audit)
 	s.engine.touch(t.ID)
-	// Admission can wake a Worker immediately. Report the persisted intent state
-	// observed at response time instead of always claiming it is still open. The
-	// task-level queued flag remains separate because a queued task intentionally
-	// keeps its Worker intent open until it receives a concurrency slot.
 	state := "open"
 	if current, stateErr := t.Store.GetNode(intentID); stateErr == nil && current != nil {
 		state = current.State

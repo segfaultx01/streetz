@@ -10,8 +10,6 @@ import (
 
 func watchdogAvailable() bool { return true }
 
-// readProcessTreeMemory samples the command's descendants and group, excluding
-// the guard helper itself for background commands.
 func readProcessTreeMemory(rootPID, groupID, excludePID int) (int64, []int, bool) {
 	if rootPID <= 0 {
 		return 0, nil, false

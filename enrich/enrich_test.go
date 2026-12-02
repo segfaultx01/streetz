@@ -8,7 +8,6 @@ import (
 	"testing"
 )
 
-// Stop after receiving the probe so this request regression needs no database.
 func TestProbeUserAgent(t *testing.T) {
 	for _, ua := range []string{"", "Captured-UA/1.0"} {
 		t.Run(ua, func(t *testing.T) {

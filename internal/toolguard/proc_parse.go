@@ -12,8 +12,6 @@ type procEntry struct {
 	pgrp int
 }
 
-// collectTreePIDs returns every PID belonging to rootPID's process group or
-// descending from rootPID (or from any member of that process group).
 func collectTreePIDs(rootPID, groupID, excludePID int, entries []procEntry) []int {
 	if rootPID <= 0 {
 		return nil
@@ -43,16 +41,12 @@ func collectTreePIDs(rootPID, groupID, excludePID int, entries []procEntry) []in
 	return queue
 }
 
-// parseProcStat parses Linux /proc/<pid>/stat, returning (ppid, pgrp, ok).
-// The process name inside parentheses may contain spaces or ')', so we locate
-// the last ')' before splitting the trailing fields.
 func parseProcStat(data []byte) (ppid, pgrp int, ok bool) {
 	idx := bytes.LastIndexByte(data, ')')
 	if idx < 0 || idx+2 >= len(data) {
 		return 0, 0, false
 	}
 	fields := strings.Fields(string(data[idx+1:]))
-	// fields[0] = state, fields[1] = ppid, fields[2] = pgrp
 	if len(fields) < 3 {
 		return 0, 0, false
 	}
@@ -64,8 +58,6 @@ func parseProcStat(data []byte) (ppid, pgrp int, ok bool) {
 	return pp, pg, true
 }
 
-// parseProcStatusBytes parses Linux /proc/<pid>/status and returns
-// (VmRSS + VmSwap) in bytes.
 func parseProcStatusBytes(data []byte) (int64, bool) {
 	var rssKB, swapKB int64
 	var sawRSS bool
@@ -100,8 +92,6 @@ func parseKBField(line string) (int64, bool) {
 	return n, true
 }
 
-// parseCgroupMemoryEventsOOM reports whether a Linux cgroup v2 memory.events
-// payload shows any kernel OOM kill event.
 func parseCgroupMemoryEventsOOM(data []byte) bool {
 	for _, line := range strings.Split(string(data), "\n") {
 		f := strings.Fields(line)

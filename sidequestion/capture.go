@@ -1,5 +1,3 @@
-// Package sidequestion captures immutable main-agent checkpoints. It never owns
-// an agent session or a tool executor.
 package sidequestion
 
 import (
@@ -36,7 +34,6 @@ func (p Parent) Key() string {
 	return fmt.Sprintf("task-%d-exp-%d-main", p.TaskID, p.ExplorationID)
 }
 
-// Model contains only configuration identity, never credentials or proxy URLs.
 type Model struct {
 	ProfileID    int64  `json:"profile_id"`
 	Name         string `json:"name"`
@@ -84,8 +81,6 @@ type Capture struct {
 	last    *Snapshot
 }
 
-// Attach uses QueryDeps rather than a global provider hook so compaction and
-// other auxiliary completions cannot replace the main conversation checkpoint.
 func Attach(ctx context.Context, parent Parent, deps harness.QueryDeps, provider llm.Provider) (context.Context, harness.QueryDeps) {
 	publish, _ := ctx.Value(publisherKey{}).(Publisher)
 	if publish == nil {
@@ -112,7 +107,7 @@ func (c *Capture) save(req llm.CompletionRequest, model Model) {
 	copy, err := CloneRequest(req)
 	if err != nil {
 		return
-	} // Observability must not break the main run.
+	}
 	c.mu.Lock()
 	c.version++
 	s := Snapshot{Parent: c.parent, RunID: c.runID, Version: c.version, CapturedAt: time.Now().UTC(), Model: model, Request: copy}
@@ -121,8 +116,6 @@ func (c *Capture) save(req llm.CompletionRequest, model Model) {
 	c.publish(s)
 }
 
-// Finish adds tool results that landed after the final model request. Norma's
-// first API message is its host reminder, absent from Terminal.Messages.
 func Finish(ctx context.Context, messages []llm.Message) {
 	c, _ := ctx.Value(captureKey{}).(*Capture)
 	if c == nil {
@@ -148,7 +141,6 @@ type boundProvider struct {
 	model Model
 }
 
-// Bind belongs immediately around a concrete provider, inside any routing pool.
 func Bind(inner llm.Provider, model Model) llm.Provider { return &boundProvider{inner, model} }
 
 func (p *boundProvider) Stream(ctx context.Context, req llm.CompletionRequest) iter.Seq2[llm.StreamEvent, error] {

@@ -253,8 +253,6 @@ func TestEvidenceConcurrentBindAndDelete(t *testing.T) {
 	if len(list.Bindings) != 1 || list.Version != 1 {
 		t.Fatalf("concurrent duplicates: %+v", list)
 	}
-	// Race a new capture copy with source deletion: either the full copy commits
-	// or nothing does. An already-bound snapshot remains readable in both cases.
 	wg.Add(2)
 	go func() { defer wg.Done(); s.Bind(ctx, r.FindingID, []db.TrafficRef{{TrafficID: "race"}}) }()
 	go func() { defer wg.Done(); s.Traffic.DeleteHost("fixture.local") }()
@@ -324,7 +322,6 @@ func TestEvidenceGCGraceAndActiveRestore(t *testing.T) {
 	if _, err = os.Stat(path); err != nil {
 		t.Fatal("active restore lost body", err)
 	}
-	// A portable package cannot substitute metadata while retaining its old ID.
 	bad := snap
 	bad.URL = "http://tampered.local/"
 	if err = s.InstallSnapshots(ctx, []db.TrafficEvidenceSnapshot{bad}, archive); err == nil {

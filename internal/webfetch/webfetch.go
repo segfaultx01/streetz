@@ -1,7 +1,3 @@
-// Adapted from github.com/Autumn-27/norma/tool/webfetch.go at v0.4.3.
-// Keep the SDK tool metadata and fetch/render behavior; use ARTEX's explicit
-// HTTP identity for both the proxy attempt and its direct fallback. This local
-// adapter is needed until the SDK exposes request headers in actool.WebFetchConfig.
 package webfetch
 
 import (
@@ -23,7 +19,6 @@ import (
 	"golang.org/x/net/html"
 )
 
-// New keeps the SDK's schema, permission checks and tool metadata.
 func New(cfg actool.WebFetchConfig) actool.CoreTool {
 	base := actool.NewWebFetch(cfg)
 	return actool.Build(actool.Spec{
@@ -34,9 +29,8 @@ func New(cfg actool.WebFetchConfig) actool.CoreTool {
 	})
 }
 
-const maxFetchBytes = 2 << 20 // 2 MiB
+const maxFetchBytes = 2 << 20
 
-// newFetchClient returns an HTTP client honoring the proxy / TLS config.
 func newFetchClient(cfg actool.WebFetchConfig) *http.Client {
 	tr := &http.Transport{}
 	if cfg.Proxy != "" {
@@ -48,8 +42,6 @@ func newFetchClient(cfg actool.WebFetchConfig) *http.Client {
 	case cfg.InsecureTLS:
 		tr.TLSClientConfig = &tls.Config{InsecureSkipVerify: true}
 	case cfg.CACert != "":
-		// Trust the proxy's CA in addition to the system roots, so certs it
-		// re-signs verify while every other connection stays fully checked.
 		if pem, err := os.ReadFile(cfg.CACert); err == nil {
 			pool, _ := x509.SystemCertPool()
 			if pool == nil {
@@ -63,11 +55,6 @@ func newFetchClient(cfg actool.WebFetchConfig) *http.Client {
 	return &http.Client{Transport: tr}
 }
 
-// proxyLikelyErr reports whether a fetch error is the kind a recording/MITM proxy
-// introduces — a closed tunnel (EOF / connection reset), a failed CONNECT, or a
-// TLS/HTTP2 mismatch — so a direct (no-proxy) retry may succeed. Name-resolution
-// failures and caller cancellation/timeout are target- or caller-side problems a
-// direct retry won't fix, so those return false (no retry).
 func proxyLikelyErr(err error) bool {
 	if err == nil {
 		return false
@@ -90,8 +77,6 @@ func proxyLikelyErr(err error) bool {
 	return false
 }
 
-// staticAssetExts are file extensions WebFetch refuses: linked resources (scripts,
-// styles, source maps, images, fonts, media, wasm) that are not page content.
 var staticAssetExts = map[string]bool{
 	".js": true, ".mjs": true, ".cjs": true, ".css": true, ".map": true,
 	".png": true, ".jpg": true, ".jpeg": true, ".gif": true, ".svg": true,
@@ -100,16 +85,13 @@ var staticAssetExts = map[string]bool{
 	".wasm": true, ".mp4": true, ".webm": true, ".mp3": true, ".wav": true, ".ogg": true,
 }
 
-// staticAssetExt returns the offending extension (with dot) if rawURL points at a
-// static asset, or "" otherwise. The query string and fragment are ignored, so
-// "/app.js?v=3" is still caught.
 func staticAssetExt(rawURL string) string {
 	path := rawURL
 	if u, err := url.Parse(rawURL); err == nil {
 		path = u.Path
 	}
 	if i := strings.LastIndexByte(path, '/'); i >= 0 {
-		path = path[i+1:] // last segment only
+		path = path[i+1:]
 	}
 	dot := strings.LastIndexByte(path, '.')
 	if dot < 0 {
@@ -123,10 +105,6 @@ func staticAssetExt(rawURL string) string {
 
 func webFetchRunner(cfg actool.WebFetchConfig) func(context.Context, json.RawMessage, *actool.ToolContext) (actool.Result, error) {
 	client := newFetchClient(cfg)
-	// direct is the no-proxy fallback used when a proxied fetch fails for a
-	// proxy-caused reason (closed tunnel / failed CONNECT / TLS or HTTP2 mismatch):
-	// it bypasses the configured proxy so a recording/MITM hiccup doesn't fail an
-	// otherwise-reachable URL. nil when no proxy is configured (nothing to bypass).
 	var direct *http.Client
 	if cfg.Proxy != "" {
 		direct = newFetchClient(actool.WebFetchConfig{InsecureTLS: cfg.InsecureTLS})
@@ -154,16 +132,13 @@ func webFetchRunner(cfg actool.WebFetchConfig) func(context.Context, json.RawMes
 		userAgent := httpidentity.UserAgent()
 		req.Header.Set("User-Agent", userAgent)
 		resp, err := client.Do(req)
-		// One direct retry when the proxied attempt failed for a proxy-caused reason.
-		// A non-proxy error (bad host, caller timeout/cancel) is returned as-is — a
-		// direct retry wouldn't fix it. The direct response is NOT captured by the proxy.
 		if err != nil && direct != nil && proxyLikelyErr(err) {
 			if r2, e2 := http.NewRequestWithContext(cctx, http.MethodGet, in.URL, nil); e2 == nil {
 				r2.Header.Set("User-Agent", userAgent)
 				if resp2, err2 := direct.Do(r2); err2 == nil {
 					resp, err = resp2, nil
 				} else {
-					err = err2 // surface the direct failure (more representative of the target)
+					err = err2
 				}
 			}
 		}
@@ -174,7 +149,6 @@ func webFetchRunner(cfg actool.WebFetchConfig) func(context.Context, json.RawMes
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, maxFetchBytes))
 
 		header := fmt.Sprintf("[%d %s] %s\n", resp.StatusCode, http.StatusText(resp.StatusCode), in.URL)
-		// Cheap fingerprint signal that HTML→Markdown would otherwise hide.
 		if sv := resp.Header.Get("Server"); sv != "" {
 			header += "Server: " + sv + "\n"
 		}
@@ -185,7 +159,7 @@ func webFetchRunner(cfg actool.WebFetchConfig) func(context.Context, json.RawMes
 		var out string
 		if strings.Contains(strings.ToLower(resp.Header.Get("content-type")), "html") {
 			doc, perr := html.Parse(strings.NewReader(string(body)))
-			if perr != nil { // html.Parse is lenient; this is effectively unreachable
+			if perr != nil {
 				out = string(body)
 			} else {
 				out = htmlToMarkdown(doc)
@@ -204,23 +178,19 @@ func webFetchRunner(cfg actool.WebFetchConfig) func(context.Context, json.RawMes
 
 var (
 	reWS         = regexp.MustCompile(`[ \t]+`)
-	reLineTrim   = regexp.MustCompile(` *\n *`) // strip spaces hugging a newline
-	reBlankLines = regexp.MustCompile(`\n{2,}`) // collapse blank lines → one newline
-	// reEndpoint matches quoted absolute URLs and root-relative paths in inline JS.
-	reEndpoint = regexp.MustCompile("[\"'`](https?://[^\"'`\\s]+|/[A-Za-z0-9._~$&'()*+,;=:@%/?#\\[\\]-]{2,})[\"'`]")
+	reLineTrim   = regexp.MustCompile(` *\n *`)
+	reBlankLines = regexp.MustCompile(`\n{2,}`)
+	reEndpoint   = regexp.MustCompile("[\"'`](https?://[^\"'`\\s]+|/[A-Za-z0-9._~$&'()*+,;=:@%/?#\\[\\]-]{2,})[\"'`]")
 )
 
-// skipMarkdown are elements whose subtree carries no readable prose.
 var skipMarkdown = map[string]bool{"script": true, "style": true, "noscript": true, "svg": true, "template": true}
 
-// htmlToMarkdown renders the visible content of a parsed document as Markdown.
-// Text nodes are already entity-decoded by the parser, so no unescaping is needed.
 func htmlToMarkdown(doc *html.Node) string {
 	var b strings.Builder
 	renderNode(&b, doc)
 	s := reWS.ReplaceAllString(b.String(), " ")
-	s = reLineTrim.ReplaceAllString(s, "\n")   // drop indentation / trailing spaces per line
-	s = reBlankLines.ReplaceAllString(s, "\n") // no blank lines — compact, token-lean output
+	s = reLineTrim.ReplaceAllString(s, "\n")
+	s = reBlankLines.ReplaceAllString(s, "\n")
 	return strings.TrimSpace(s)
 }
 
@@ -302,8 +272,6 @@ func renderChildren(b *strings.Builder, n *html.Node) {
 	}
 }
 
-// extractRecon walks the document for security-relevant signal that Markdown
-// rendering drops: comments, script sources, inline endpoints, forms, meta, links.
 func extractRecon(doc *html.Node) string {
 	var comments, scriptSrcs, inlineEndpoints, forms, metas, links []string
 	seenLink := map[string]bool{}
@@ -359,13 +327,11 @@ func extractRecon(doc *html.Node) string {
 	reconSection(&b, "META", metas)
 	reconSection(&b, "LINKS", capSlice(links, 100))
 	if b.Len() == len("=== RECON ===") {
-		return "" // nothing worth reporting
+		return ""
 	}
 	return b.String()
 }
 
-// describeForm summarizes a <form> as "METHOD action → name(type[=value]) …".
-// Hidden inputs keep their value (CSRF tokens, parameter defaults matter in recon).
 func describeForm(form *html.Node) string {
 	method := strings.ToUpper(attr(form, "method"))
 	if method == "" {
@@ -397,8 +363,6 @@ func describeForm(form *html.Node) string {
 	walk(form)
 	return fmt.Sprintf("%s %s → %s", method, attr(form, "action"), strings.Join(inputs, " "))
 }
-
-// --- small helpers ---
 
 func attr(n *html.Node, key string) string {
 	for _, a := range n.Attr {
@@ -457,7 +421,6 @@ func capSlice(in []string, n int) []string {
 	return append(in[:n:n], fmt.Sprintf("… (%d more)", len(in)-n))
 }
 
-// truncate retains the SDK's head/tail output limit.
 func truncate(s string, max int) string {
 	if max <= 0 || len(s) <= max {
 		return s

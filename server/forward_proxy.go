@@ -16,8 +16,6 @@ import (
 	"golang.org/x/net/proxy"
 )
 
-// dynamicForwardProxy is a credential-free, stable local proxy. Each request
-// resolves the current upstream, so pool switches do not rebuild agents or MCP.
 type dynamicForwardProxy struct {
 	ln      net.Listener
 	addr    string

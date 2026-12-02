@@ -15,8 +15,6 @@ func TestTraceExactCorrelationAndSnapshot(t *testing.T) {
 	trace.Start("call-a", "Write", []byte(`{"path":"a","n":12345678901234567890}`))
 	trace.Append(db.InterceptContextEntry{Kind: "text", Text: "later context"})
 	callCtx := WithCall(ctx, "Write", []byte(`{ "n":12345678901234567890, "path":"a" }`))
-	// "pending" (the ask path) keeps the full snapshot; see TestAuditAllowDropsSnapshot
-	// for why a routine allow does not.
 	a := auditFor(callCtx, Decision{Action: "ask"}, nil, "pending")
 	if a.Correlation != "exact" || a.ToolUseID != "call-a" || len(a.Context) != 1 || a.Context[0].Text != "prior message" {
 		t.Fatalf("wrong snapshot: %+v", a)
@@ -34,11 +32,6 @@ func TestTraceExactCorrelationAndSnapshot(t *testing.T) {
 	}
 }
 
-// A rule allow is logged for auditability but must not carry the replay
-// snapshot: with the fallback judge on those rows are emitted per tool call, and
-// keeping 24×8KiB of context plus a 32KiB prompt each would put hundreds of MB
-// into intercept_pending (and from there into the task archive). Decision
-// metadata and correlation must survive so the execution result still binds.
 func TestAuditAllowDropsSnapshot(t *testing.T) {
 	ctx, trace := WithTrace(context.Background(), "a long user prompt", []db.InterceptContextEntry{{Kind: "user", Text: "prior message"}})
 	input := []byte(`{"path":"a"}`)
@@ -52,7 +45,6 @@ func TestAuditAllowDropsSnapshot(t *testing.T) {
 		t.Fatalf("allow lost decision metadata: %+v", a)
 	}
 
-	// A denial is rare and worth the full context, so it keeps its snapshot.
 	denied := []byte(`{"path":"b"}`)
 	trace.Start("call-b", "Write", denied)
 	d := auditFor(WithCall(ctx, "Write", denied), Decision{Action: "deny"}, denied, "denied")
@@ -95,9 +87,9 @@ func TestTraceSequentialIdenticalCallsAndRunIsolation(t *testing.T) {
 }
 
 func TestTraceBoundsAndMissingResult(t *testing.T) {
-	ctx, trace := WithTrace(context.Background(), strings.Repeat("中文", promptLimit), nil)
+	ctx, trace := WithTrace(context.Background(), strings.Repeat("Chinese", promptLimit), nil)
 	for range contextLimit + 5 {
-		trace.Append(db.InterceptContextEntry{Kind: "text", Text: strings.Repeat("中", entryLimit)})
+		trace.Append(db.InterceptContextEntry{Kind: "text", Text: strings.Repeat("Medium", entryLimit)})
 	}
 	trace.Start("a", "Read", []byte(`{}`))
 	a := auditFor(WithCall(ctx, "Read", []byte(`{}`)), Decision{}, nil, "pending")

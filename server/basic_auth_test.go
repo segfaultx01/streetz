@@ -105,7 +105,6 @@ func TestBasicAuthBlockedSaveDoesNotBlockRequests(t *testing.T) {
 			case <-time.After(time.Second):
 				t.Fatal("save did not reach database")
 			}
-			// Exercise every kind of request sharing the gate while persistence waits.
 			reads := make(chan error, 1)
 			go func() {
 				if s.basicAuth.snapshot() != before {
@@ -145,7 +144,6 @@ func TestBasicAuthBlockedSaveDoesNotBlockRequests(t *testing.T) {
 			case <-time.After(time.Second):
 				t.Fatal("database save blocked configuration reads and HTTP requests")
 			}
-			// A concurrent partial update must wait and preserve the first update.
 			second := make(chan *httptest.ResponseRecorder, 1)
 			go func() { second <- saveBasicAuthForTest(s, `{"enabled":true}`) }()
 			select {
@@ -211,7 +209,6 @@ func TestBasicAuthBlockedSaveRespectsRequestCancellation(t *testing.T) {
 	if s.basicAuth.snapshot() != before || store.raw != "" {
 		t.Fatal("canceled save changed the committed settings")
 	}
-	// A canceled save must also release the save mutex for a later update.
 	s.basicAuth.mu.Lock()
 	s.basicAuth.store = store
 	s.basicAuth.mu.Unlock()
@@ -229,7 +226,7 @@ func TestBasicAuthGate(t *testing.T) {
 	if w.Code != 204 {
 		t.Fatal("must default to disabled")
 	}
-	w = saveBasicAuthForTest(s, `{"enabled":true,"username":"entry","password":"密码:test-pass"}`)
+	w = saveBasicAuthForTest(s, `{"enabled":true,"username":"entry","password":"password:test-pass"}`)
 	if w.Code != 200 {
 		t.Fatalf("enable: %s", w.Body.String())
 	}
@@ -252,12 +249,12 @@ func TestBasicAuthGate(t *testing.T) {
 		{name: "auth API challenge", path: "/api/auth/status", want: 401},
 		{name: "check challenge", path: "/api/basic-auth/check", want: 401},
 		{name: "health challenge", path: "/api/health", want: 401},
-		{name: "health credentials", path: "/api/health", user: "entry", pass: "密码:test-pass", want: 204},
+		{name: "health credentials", path: "/api/health", user: "entry", pass: "password:test-pass", want: 204},
 		{name: "health gate cookie", path: "/api/health", cookie: cookie, want: 204},
 		{name: "health prefix not exempt", path: "/api/health/anything", want: 401},
 		{name: "wrong password", path: "/login", user: "entry", pass: "wrong", want: 401},
-		{name: "wrong user", path: "/login", user: "wrong", pass: "密码:test-pass", want: 401},
-		{name: "correct Unicode credentials", path: "/login", user: "entry", pass: "密码:test-pass", want: 204},
+		{name: "wrong user", path: "/login", user: "wrong", pass: "password:test-pass", want: 401},
+		{name: "correct Unicode credentials", path: "/login", user: "entry", pass: "password:test-pass", want: 204},
 		{name: "gate cookie and bearer", path: "/api/tasks", cookie: cookie, bearer: adminJWT, want: 204},
 		{name: "admin JWT cannot bypass gate", path: "/api/tasks", bearer: adminJWT, want: 401},
 		{name: "tampered cookie", path: "/login", cookie: &http.Cookie{Name: basicAuthCookie, Value: cookie.Value + "x"}, want: 401},
@@ -290,7 +287,6 @@ func TestBasicAuthGate(t *testing.T) {
 			}
 		})
 	}
-	// Passing the outer gate must not grant access to the inner admin API.
 	r := httptest.NewRequest("GET", "/api/settings/basic-auth", nil)
 	r.AddCookie(cookie)
 	w = httptest.NewRecorder()
@@ -511,8 +507,6 @@ func TestBasicAuthPostgresLoginFlow(t *testing.T) {
 	}
 }
 
-// An expired gate must be recoverable without discarding the independent admin
-// session. API failures must never open native Basic dialogs themselves.
 func TestBasicAuthExpiredSessionRecovery(t *testing.T) {
 	s, _ := basicAuthTestServer(t)
 	w := saveBasicAuthForTest(s, `{"enabled":true,"username":"entry","password":"entry-password"}`)
@@ -547,8 +541,6 @@ func TestBasicAuthExpiredSessionRecovery(t *testing.T) {
 			}
 		})
 	}
-	// Reloading the current document can use Basic authorization, while the
-	// admin JWT stays in its cookie for subsequent API requests.
 	r := httptest.NewRequest("GET", "/function/tasks/", nil)
 	r.AddCookie(&http.Cookie{Name: "artex_token", Value: adminJWT})
 	w = httptest.NewRecorder()

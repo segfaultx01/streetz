@@ -111,13 +111,11 @@ func TestNoResultCheckpointAndRevival(t *testing.T) {
 			if err != nil || stored.NoResultCheckedAt == nil {
 				t.Fatalf("missing durable check: %+v, %v", stored, err)
 			}
-			// Reloading a checked task must preserve the one-shot decision.
 			reloaded := taskFromPG(stored, task.Store, nil)
 			if again, err := e.checkNoResultCheckpoint(reloaded); err != nil || again {
 				t.Fatalf("rechecked: %v, %v", again, err)
 			}
 			if !stop {
-				// Losing the qualifying finding later does not start a new check.
 				if _, err := m.pg.Exec(`DELETE FROM findings WHERE task_id=$1`, id); err != nil {
 					t.Fatal(err)
 				}
@@ -127,7 +125,6 @@ func TestNoResultCheckpointAndRevival(t *testing.T) {
 				}
 				return
 			}
-			// A finding arriving during settling cannot undo the decision.
 			if _, err := m.pg.AddFinding(id, 0, "test", "late", "high", "", "", "test", nil); err != nil {
 				t.Fatal(err)
 			}
@@ -178,7 +175,6 @@ func TestNoResultCoordinatorStopsAndReleasesMarker(t *testing.T) {
 		t.Fatal(err)
 	}
 	e := NewEngine(m)
-	// Commit a failed checkpoint, then model a process restart before settling.
 	if stop, err := e.checkNoResultCheckpoint(task); err != nil || !stop {
 		t.Fatalf("initial decision: %v, %v", stop, err)
 	}

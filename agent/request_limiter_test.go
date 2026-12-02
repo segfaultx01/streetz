@@ -127,8 +127,6 @@ func TestRequestLimiterReconfiguration(t *testing.T) {
 			t.Fatalf("lowering limit reset history: %v", err)
 		default:
 		}
-		// A change must wake waiting requests rather than leave them sleeping
-		// until the old minute window expires.
 		if err := l.configure(0, 6); err != nil {
 			t.Fatal(err)
 		}
@@ -175,8 +173,6 @@ func TestRequestLimiterDisabledAndCancelled(t *testing.T) {
 	}
 }
 
-// Exercise the actual Norma retry loops for all formats and both completion
-// modes. In-memory HTTP responses let synctest advance a full minute instantly.
 func TestProviderRateLimitCountsHTTPRetries(t *testing.T) {
 	for _, format := range []string{"openai", "anthropic", "openai-responses", "gemini"} {
 		for _, streaming := range []bool{false, true} {
@@ -352,7 +348,6 @@ func TestRequestLimiterUsesRollingHistory(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		// Only the two t=0 attempts expired. The one at t=.75 still counts.
 		if err := l.wait(context.Background()); err != nil {
 			t.Fatal(err)
 		}
@@ -412,7 +407,6 @@ func TestProviderRateLimitPublicFactory(t *testing.T) {
 				limiter := &RequestLimiter{}
 				req := llm.CompletionRequest{Messages: []llm.Message{llm.UserText("ping")}}
 				for i := 0; i < 2; i++ {
-					// A new public provider factory call must keep the old quota.
 					prov, err := cfg.NewProviderWithLimiter(limiter)
 					if err != nil {
 						t.Fatal(err)

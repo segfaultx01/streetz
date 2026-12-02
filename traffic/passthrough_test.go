@@ -27,7 +27,7 @@ func TestProxyCausedErr(t *testing.T) {
 		"http2: server sent GOAWAY",
 		"malformed HTTP response",
 	}
-	target := []string{ // target-side failures must NOT trigger passthrough
+	target := []string{
 		"dial tcp 1.2.3.4:443: connect: connection refused",
 		"read: connection reset by peer",
 		"context deadline exceeded",
@@ -48,20 +48,16 @@ func TestMaybePassthroughFlagsHostOnce(t *testing.T) {
 	tr := &Traffic{}
 	f := &mproxy.Flow{Request: &mproxy.Request{URL: &url.URL{Host: "target.test:443"}}}
 
-	// Target-caused error → do NOT flag (keep MITM + recording).
 	tr.maybePassthrough(f, errors.New("connection refused"))
 	if _, ok := tr.pass.Load("target.test"); ok {
 		t.Fatal("target-caused error must not flag passthrough")
 	}
 
-	// Proxy-caused error → flag the host for transparent passthrough.
 	tr.maybePassthrough(f, errors.New("protocol error: received DATA on a HEAD request"))
 	if _, ok := tr.pass.Load("target.test"); !ok {
 		t.Fatal("proxy-caused error must flag passthrough")
 	}
 
-	// The shouldIntercept rule uses hostOnly(req.Host); the CONNECT host carries a
-	// port, so it must resolve to the same flagged key → intercept=false (tunnel).
 	if _, tunnel := tr.pass.Load(hostOnly("target.test:443")); !tunnel {
 		t.Fatal("flagged host must be recognized for the CONNECT form with port")
 	}

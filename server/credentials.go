@@ -30,7 +30,7 @@ func (s *Server) seedCredentialProcessor() {
 		return
 	}
 	if a == nil {
-		a, err = s.m.pg.CreateAgent(db.CredentialAgentKey, "凭据整理", "Agent 开关控制的凭据整理：拆分账号、密码、Token、Cookie，仅分析已上报内容，不主动登录。可独立绑定模型；每条最多一次模型调用。")
+		a, err = s.m.pg.CreateAgent(db.CredentialAgentKey, "Credential triage", "Agent-toggled credential triage: splits username, password, Token, and Cookie from reported content only, without active login. Supports independent model binding; at most one model call per item.")
 		if err != nil {
 			return
 		}
@@ -42,8 +42,6 @@ func (s *Server) seedCredentialProcessor() {
 	_ = s.m.pg.SetBool(flag, true)
 }
 func (s *Server) runCredentialProcessor() {
-	// Events wake the worker immediately. The slow ticker is only a recovery
-	// scan for rows created before a notification or after a process restart.
 	ticker := time.NewTicker(30 * time.Second)
 	defer ticker.Stop()
 	for {
@@ -80,7 +78,6 @@ func (s *Server) processCredentialJob(parent context.Context, item *db.Intellige
 	}
 	ctx, cancel := context.WithTimeout(parent, 90*time.Second)
 	defer cancel()
-	// Turning the switch off cancels even an in-flight model call.
 	go func() {
 		tick := time.NewTicker(500 * time.Millisecond)
 		defer tick.Stop()
@@ -99,10 +96,10 @@ func (s *Server) processCredentialJob(parent context.Context, item *db.Intellige
 	result := *item.Credentials
 	conversationID := result.ConversationID
 	if conversationID == 0 {
-		if c, err := s.m.pg.CreateConversation(db.CredentialAgentKey, "凭据整理 · "+firstLine(item.Title, 42), nil); err == nil {
+		if c, err := s.m.pg.CreateConversation(db.CredentialAgentKey, "Credential triage - "+firstLine(item.Title, 42), nil); err == nil {
 			conversationID = c.ID
 			result.ConversationID = c.ID
-			_, _ = s.m.pg.AppendConvActivity(c.ID, db.Activity{Worker: db.CredentialAgentKey, Kind: "user", Summary: "收到凭据上报，开始整理", Detail: item.Content})
+			_, _ = s.m.pg.AppendConvActivity(c.ID, db.Activity{Worker: db.CredentialAgentKey, Kind: "user", Summary: "Credential report received, starting triage", Detail: item.Content})
 		}
 	}
 	needsExtract := result.ForceExtract || result.SourceHash != db.CredentialSourceHash(item.Content) || result.Method == "" || (result.Error != "" && len(result.Accounts) == 0)
@@ -132,7 +129,7 @@ func (s *Server) processCredentialJob(parent context.Context, item *db.Intellige
 			}
 			if !ok {
 				result.State = "error"
-				result.Error = "未配置可用模型，请在 Agent 配置中为凭据整理选择模型，或激活全局模型后重试"
+				result.Error = "No available model configured; select a model for credential triage in Agent settings or activate a global model and retry"
 			} else {
 				prompt := agent.CredentialProcessorPrompt
 				if a, err := s.m.pg.GetAgentByKey(db.CredentialAgentKey); err == nil && a != nil {
@@ -158,15 +155,13 @@ func (s *Server) processCredentialJob(parent context.Context, item *db.Intellige
 		result.SourceHash = sourceHash
 	}
 	if result.State == "ready" && len(result.Accounts) == 100 {
-		result.Note = "单条最多整理 100 组凭据，完整信息仍可在原始上报中查看"
+		result.Note = "At most 100 credential sets can be triaged per item; full details remain in the raw report"
 	}
 	if result.State == "ready" && len(result.Accounts) == 0 {
-		result.Note = "未识别到可独立展示的凭据，原文已保留"
+		result.Note = "No standalone credentials identified; raw content preserved"
 	}
 	if result.State == "ready" && s.m.pg.GetBool(db.SettingCredentialTraffic, false) && ctx.Err() == nil {
 		matched, state, note := s.matchCredentialTraffic(ctx, item, result.Accounts)
-		// Binding is additive: a later retry must not discard previously saved
-		// evidence just because disposable traffic has since been purged.
 		seen := map[string]bool{}
 		merged := []db.CredentialTraffic{}
 		for _, ref := range append(append([]db.CredentialTraffic{}, result.Traffic...), matched...) {
@@ -181,7 +176,7 @@ func (s *Server) processCredentialJob(parent context.Context, item *db.Intellige
 		if len(merged) > 0 {
 			result.TrafficState = "ready"
 			if len(matched) == 0 {
-				result.TrafficNote = "既有流量引用与匹配片段已保留；原始流量可能已删除或暂不可用"
+				result.TrafficNote = "Existing traffic references and matched snippets preserved; raw traffic may be deleted or temporarily unavailable"
 			}
 		}
 	} else if !s.m.pg.GetBool(db.SettingCredentialTraffic, false) {
@@ -189,9 +184,8 @@ func (s *Server) processCredentialJob(parent context.Context, item *db.Intellige
 	}
 	if ctx.Err() != nil && result.State == "ready" {
 		result.State = "error"
-		result.Error = "整理已中断，原始内容保留，可手动重试"
+		result.Error = "Triage interrupted; raw content preserved, you can retry manually"
 	}
-	// Use a fresh bounded persistence context so cancellation can release the lease.
 	finish, stop := context.WithTimeout(context.Background(), 5*time.Second)
 	defer stop()
 	if err := s.m.pg.FinishCredentialJob(finish, item, result); err != nil {
@@ -199,10 +193,10 @@ func (s *Server) processCredentialJob(parent context.Context, item *db.Intellige
 	}
 	if conversationID > 0 {
 		detail, _ := json.Marshal(result)
-		kind, summary := "result", "凭据整理完成"
+		kind, summary := "result", "Credential triage completed"
 		isError := result.State == "error"
 		if isError {
-			kind, summary = "text", "凭据整理失败："+result.Error
+			kind, summary = "text", "Credential triage failed:"+result.Error
 		}
 		_, _ = s.m.pg.AppendConvActivity(conversationID, db.Activity{Worker: db.CredentialAgentKey, Kind: kind, IsError: isError, Summary: summary, Detail: string(detail), InputTokens: intPtr(result.InputTokens), OutputTokens: intPtr(result.OutputTokens)})
 		_ = s.m.pg.TouchConversation(conversationID)
@@ -211,7 +205,7 @@ func (s *Server) processCredentialJob(parent context.Context, item *db.Intellige
 
 func intPtr(v int) *int { return &v }
 
-var credentialURLs = regexp.MustCompile(`https?://[^\s<>"'，；）)]+`)
+var credentialURLs = regexp.MustCompile(`https?://[^\s<>"',;)]+`)
 var credentialTrafficIDs = regexp.MustCompile(`\b[0-9]{8,}-[0-9]{3,}\b`)
 
 func (s *Server) credentialHosts(item *db.Intelligence) map[string]bool {
@@ -266,7 +260,6 @@ func matchesCredentialHost(raw string, hosts map[string]bool) bool {
 }
 func credentialMatches(raw string, a db.CredentialAccount) bool {
 	source := agent.CredentialSourceText(raw)
-	// Tokens and cookies can be returned without a username in the same response.
 	for _, secret := range []string{a.Token, a.Cookie} {
 		if len(secret) >= 8 && strings.Contains(source, secret) {
 			return true
@@ -312,11 +305,11 @@ func credentialExcerpt(raw string, accounts []db.CredentialAccount) string {
 func (s *Server) matchCredentialTraffic(ctx context.Context, item *db.Intelligence, accounts []db.CredentialAccount) ([]db.CredentialTraffic, string, string) {
 	bound := []db.CredentialTraffic{}
 	if s.m.traffic == nil {
-		return bound, "unavailable", "未启用流量采集或没有可用的流量存储"
+		return bound, "unavailable", "Traffic capture is not enabled or no traffic storage is available"
 	}
 	hosts := s.credentialHosts(item)
 	if len(hosts) == 0 {
-		return bound, "unavailable", "没有可核对的关联资产或 URL，未猜测流量归属"
+		return bound, "unavailable", "No associated asset or URL to cross-check; traffic ownership was not guessed"
 	}
 	seen := map[string]bool{}
 	inspected, queries := 0, 0
@@ -326,7 +319,6 @@ func (s *Server) matchCredentialTraffic(ctx context.Context, item *db.Intelligen
 		}
 		seen[id] = true
 		inspected++
-		// Reads only captured data. No network requests or authentication attempts.
 		_ = s.m.traffic.ReadEvidence(ctx, []string{id}, func(e traffic.EvidenceExchange) error {
 			if !matchesCredentialHost(e.URL, hosts) {
 				return nil
@@ -392,17 +384,17 @@ func (s *Server) matchCredentialTraffic(ctx context.Context, item *db.Intelligen
 		}
 	}
 	if ctx.Err() != nil {
-		return bound, "error", "流量核对已中断，可手动重试"
+		return bound, "error", "Traffic cross-check interrupted; you can retry manually"
 	}
 	if len(bound) == 0 {
-		return bound, "none", "未找到包含匹配凭据的已抓取流量；不会据此改变凭据验证状态"
+		return bound, "none", "No captured traffic matching the credential was found; credential verification status remains unchanged"
 	}
-	return bound, "ready", "已核对资产域名及凭据原文；保存流量引用与片段，原始流量删除后仍可查看片段"
+	return bound, "ready", "Cross-checked asset domain and raw credential; saved traffic reference and snippet, which remain viewable even after raw traffic is deleted"
 }
 
 func (s *Server) retryCredentials(w http.ResponseWriter, r *http.Request) {
 	if !s.m.pg.GetBool(db.SettingTaskIntelligence, db.DefaultTaskIntelligence) || !s.m.pg.GetBool(db.SettingCredentialAgent, false) {
-		writeErr(w, 409, "请先开启 Agent 开关")
+		writeErr(w, 409, "Please enable the Agent switch first")
 		return
 	}
 	taskID, ok := pathInt(r, "id")
@@ -419,7 +411,7 @@ func (s *Server) retryCredentials(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if item.Credentials != nil && item.Credentials.State == "processing" {
-		writeErr(w, 409, "该凭据正在整理，请稍后再试")
+		writeErr(w, 409, "This credential is currently being triaged, please try again later")
 		return
 	}
 	if err = s.m.pg.RetryCredentialJob(r.Context(), taskID, id); err != nil {
@@ -429,8 +421,6 @@ func (s *Server) retryCredentials(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 202, map[string]bool{"queued": true})
 }
 
-// Scope checking reuses the intelligence API before exposing a live flow. A
-// bound excerpt remains visible even if the original exchange has been purged.
 func (s *Server) credentialTrafficDetail(w http.ResponseWriter, r *http.Request) {
 	f, ok := s.intelligenceFilter(w, r)
 	if !ok {

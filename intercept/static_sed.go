@@ -16,9 +16,6 @@ type staticSedSubstitution struct {
 	global      bool
 }
 
-// Support a deliberately small sed language: ASCII literal substitutions with
-// an optional dot wildcard, escaped literal dots/delimiters, and the g flag.
-// No subprocess, regex backreferences, shell evaluation, or sed e/w commands.
 func parseStaticSed(program string) ([]staticSedSubstitution, bool) {
 	if len(program) > 8192 || !asciiText(program) {
 		return nil, false
@@ -96,7 +93,6 @@ func asciiText(text string) bool {
 }
 
 func applyStaticSed(content string, subs []staticSedSubstitution) (string, bool) {
-	// GNU and BSD sed differ on unterminated input. Don't guess that output.
 	if !asciiText(content) || (content != "" && !strings.HasSuffix(content, "\n")) {
 		return "", false
 	}
@@ -167,8 +163,6 @@ func generatedSedSnapshot(stmt *syntax.Stmt, args []*syntax.Word, dir, target st
 		source = filepath.Join(dir, source)
 	}
 	source = filepath.Clean(source)
-	// Shell redirection truncates before sed opens its input. Never use the old
-	// bytes when input/output refer to the same file or symlink/hardlink aliases.
 	if source == target {
 		return "", "", false
 	}
@@ -194,7 +188,7 @@ func generatedSedSnapshot(stmt *syntax.Stmt, args []*syntax.Word, dir, target st
 		}
 		raw, err := readScript(source)
 		if err != nil {
-			return "", "固定替换的原脚本无法读取：" + err.Error(), false
+			return "", "Unable to read original script for fixed replacement:" + err.Error(), false
 		}
 		content = string(raw)
 	}
@@ -238,10 +232,6 @@ func staticSedCommandUnshadowed(tree *syntax.File) bool {
 	return safe
 }
 
-// A pre-existing input cannot be reused after an opaque predecessor which may
-// have rewritten it or changed the shell's directory/tool lookup. Known writes
-// from cat/sed remain represented by the virtual-file map; everything else is
-// deliberately excluded instead of treating stale disk bytes as future output.
 func staticSedPrefixKnown(tree *syntax.File, target *syntax.Stmt, remaining *int) bool {
 	if *remaining <= 0 {
 		return false

@@ -9,7 +9,6 @@ import (
 	"testing"
 )
 
-// TestMgmtAPI exercises the PostgreSQL-backed management API through the real mux.
 func TestMgmtAPI(t *testing.T) {
 	m, err := NewManager(t.TempDir(), "")
 	if err != nil {
@@ -42,7 +41,6 @@ func TestMgmtAPI(t *testing.T) {
 		return rec.Code, out
 	}
 
-	// agents list — must include at least the seeded builtins
 	code, out := do("GET", "/api/agents", nil)
 	if code != 200 {
 		t.Fatalf("GET agents: %d", code)
@@ -51,29 +49,24 @@ func TestMgmtAPI(t *testing.T) {
 		t.Fatalf("want >=5 agents (seeded builtins), got %d", len(ags))
 	}
 
-	// invalid template var → 400 (catalog whitelist)
 	code, out = do("PUT", "/api/agents/planner/prompt", map[string]string{"template": "hi {{.Nope}}"})
 	if code != 400 {
 		t.Fatalf("bad var should be 400, got %d (%v)", code, out)
 	}
 
-	// valid template using seeded catalog vars → 200
-	code, _ = do("PUT", "/api/agents/planner/prompt", map[string]string{"template": "你是规划者，目标：{{.Goal}}，摘要 {{.AssetSummary}}"})
+	code, _ = do("PUT", "/api/agents/planner/prompt", map[string]string{"template": "You are the Planner. Goal: {{.Goal}}, Summary: {{.AssetSummary}}"})
 	if code != 200 {
 		t.Fatalf("valid prompt save: %d", code)
 	}
 
-	// preview renders with catalog examples
 	code, out = do("POST", "/api/agents/planner/prompt/preview", map[string]any{})
 	if code != 200 {
 		t.Fatalf("preview: %d", code)
 	}
-	if rendered, _ := out["rendered"].(string); rendered == "" || rendered == "你是规划者，目标：{{.Goal}}，摘要 {{.AssetSummary}}" {
+	if rendered, _ := out["rendered"].(string); rendered == "" || rendered == "You are the Planner. Goal: {{.Goal}}, Summary: {{.AssetSummary}}" {
 		t.Fatalf("preview did not substitute: %q", out["rendered"])
 	}
 
-	// mcp create → visible to planner → resource-side sees planner → delete clears it
-	// Remove any leftover from prior run to keep the test idempotent.
 	m.pg.Exec(`DELETE FROM mcp_servers WHERE name = 't-itest'`)
 	code, out = do("POST", "/api/mcp", map[string]any{"name": "t-itest", "transport": "stdio", "command": "x", "enabled": true})
 	if code != 200 {
@@ -94,7 +87,6 @@ func TestMgmtAPI(t *testing.T) {
 		t.Fatalf("resource-side should list planner, got %v", out["agents"])
 	}
 
-	// cleanup
 	do("DELETE", "/api/mcp/"+itoaTest(mid), nil)
 	m.pg.Exec(`DELETE FROM agent_prompts WHERE agent_id=$1`, ag.ID)
 	m.pg.Exec(`UPDATE agents SET current_prompt_id=NULL WHERE id=$1`, ag.ID)

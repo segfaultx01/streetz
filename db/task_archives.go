@@ -48,8 +48,6 @@ var (
 	ErrTaskArchiveFormatMismatch = errors.New("task archive format is not supported")
 )
 
-// TaskArchive is the compact PostgreSQL record retained while a task is cold.
-// Sensitive profile configuration and API keys are intentionally absent.
 type TaskArchive struct {
 	ID                      int64           `json:"id"`
 	TaskID                  int64           `json:"task_id"`
@@ -79,9 +77,6 @@ type TaskArchive struct {
 	UpdatedAt               time.Time       `json:"updated_at"`
 }
 
-// TaskArchiveBlockers returns one live direct dependent for every source task
-// that cannot currently be archived. Dependents already queued for archiving do
-// not block their source because the FIFO worker will compact them first.
 func (d *DB) TaskArchiveBlockers() (map[int64]int64, error) {
 	rows, err := d.Query(`SELECT relation.source_task_id, MIN(child.id)
 FROM task_relations relation
@@ -111,9 +106,6 @@ type TaskArchivePage struct {
 	Size  int           `json:"size"`
 }
 
-// TaskArchiveSnapshot is serialized into manifest.json inside the cold package.
-// Small tables remain JSON arrays in Tables. Large v2 tables are streamed to
-// package files listed in StreamedTables so their size is not bounded by memory.
 type TaskArchiveSnapshot struct {
 	FormatVersion     int                        `json:"format_version"`
 	CreatedAt         time.Time                  `json:"created_at"`
@@ -215,8 +207,6 @@ ORDER BY COALESCE(archived_at, requested_at) DESC, id DESC LIMIT $3 OFFSET $4`, 
 	return out, rows.Err()
 }
 
-// QueueTaskArchive validates lifecycle and direct inheritance while holding the
-// task row. A failed archive can be explicitly retried through the same API.
 func (d *DB) QueueTaskArchive(taskID int64) (*TaskArchive, error) {
 	tx, err := d.Begin()
 	if err != nil {
@@ -352,22 +342,17 @@ WHERE id=$1 RETURNING `+taskArchiveCols, id, DeleteQueued))
 	return item, tx.Commit()
 }
 
-// RecoverTaskArchiveJobs keeps restore/delete resumable after an unclean shutdown.
-// An interrupted archive requires an explicit retry: automatic startup retries can
-// otherwise form a crash loop when the prior process was killed by resource limits.
 func (d *DB) RecoverTaskArchiveJobs() error {
 	_, err := d.Exec(`UPDATE task_archives SET
 	 state=CASE state WHEN 'archiving' THEN 'archive_failed'
 	                  WHEN 'restoring' THEN 'restore_queued'
 	                  WHEN 'deleting' THEN 'delete_queued' ELSE state END,
 	 phase='interrupted',
-	 error=CASE WHEN state='archiving' THEN '上次归档进程异常退出，请手动重试' ELSE '' END
+	 error=CASE WHEN state='archiving' THEN 'Previous archive process exited abnormally; please retry manually' ELSE '' END
 	WHERE state IN ('archiving','restoring','deleting')`)
 	return err
 }
 
-// ClaimTaskArchiveJob claims one persistent FIFO item for the single archive
-// worker. It returns nil when the queue is empty.
 func (d *DB) ClaimTaskArchiveJob(ctx context.Context) (*TaskArchive, error) {
 	tx, err := d.BeginTx(ctx, nil)
 	if err != nil {
@@ -439,10 +424,6 @@ func (d *DB) FailTaskArchiveJob(id int64, activeState string, cause error) error
 func queryArchiveRows(q interface {
 	Query(query string, args ...any) (*sql.Rows, error)
 }, inner string, args ...any) (json.RawMessage, int64, error) {
-	// Do not aggregate the result in PostgreSQL. A jsonb array has a hard limit
-	// of 256 MiB for its elements, which large LLM request/response histories can
-	// exceed even though every individual record is valid. Reading row JSON in
-	// order also avoids building a second copy of the full table in PostgreSQL.
 	rows, err := q.Query(`SELECT row_to_json(row_data)::text FROM (`+inner+`) row_data`, args...)
 	if err != nil {
 		return nil, 0, err
@@ -539,16 +520,10 @@ UNION SELECT value::bigint FROM task_intelligence intelligence
       WHERE intelligence.task_id=$1 AND value ~ '^[0-9]+$'`
 }
 
-// SnapshotTaskArchive reads one repeatable PostgreSQL snapshot. Task-owned Agent
-// writes are already quiescent at the server barrier; repeatable-read also keeps
-// the asset and accounting views mutually consistent during serialization.
 func (d *DB) SnapshotTaskArchive(taskID int64) (*TaskArchiveSnapshot, error) {
 	return d.snapshotTaskArchive(taskID, nil)
 }
 
-// SnapshotTaskArchiveWithLLMRecords streams the heavyweight record history to
-// llmRecords while all other task-owned data is read from the same repeatable
-// PostgreSQL snapshot.
 func (d *DB) SnapshotTaskArchiveWithLLMRecords(taskID int64, llmRecords io.Writer) (*TaskArchiveSnapshot, error) {
 	if llmRecords == nil {
 		return nil, errors.New("nil LLM record archive writer")
@@ -627,7 +602,7 @@ func (d *DB) snapshotTaskArchive(taskID int64, llmRecords io.Writer) (*TaskArchi
 	if err != nil {
 		return nil, err
 	}
-	_ = assetIDs // retained in the assets table payload; only exclusive ids need a side channel.
+	_ = assetIDs
 	var sources []int64
 	rows, err := tx.Query(`SELECT source_task_id FROM task_relations WHERE task_id=$1 ORDER BY created_at,source_task_id`, taskID)
 	if err != nil {

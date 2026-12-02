@@ -35,7 +35,6 @@ func TestEngineActiveLLMCallsConcurrent(t *testing.T) {
 		t.Fatalf("active calls after completion = %d, want 0", got)
 	}
 
-	// A defensive extra end must never expose a negative UI count.
 	e.EndLLMCall(taskID)
 	if got := e.ActiveLLMCalls(taskID); got != 0 {
 		t.Fatalf("active calls after extra end = %d, want 0", got)

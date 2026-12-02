@@ -1,5 +1,3 @@
-// Package toolguard enforces per-command memory, timeout, PID, and output bounds
-// for agent Bash commands and custom command/script tools.
 package toolguard
 
 import (
@@ -23,22 +21,19 @@ const (
 	DefaultToolPidsLimit     = 256
 	DefaultPollInterval      = 200 * time.Millisecond
 	DefaultGrace             = 1 * time.Second
-	DefaultMaxOutputBytes    = 50 << 20 // 50 MiB, matching norma's background task cap
+	DefaultMaxOutputBytes    = 50 << 20
 )
 
-// Config controls per-command resource guards.
 type Config struct {
-	MemoryLimitMB  int           // 0 disables per-command memory guard
-	Timeout        time.Duration // default command timeout
-	MaxTimeout     time.Duration // upper bound for per-call timeout_ms
-	PidsLimit      int           // 0 disables per-command cgroup pids.max
-	PollInterval   time.Duration // RSS watchdog poll cadence
-	Grace          time.Duration // sustained over-limit duration before kill (spikes >=1.25x kill immediately)
-	MaxOutputBytes int           // hard cap on captured combined stdout+stderr
+	MemoryLimitMB  int
+	Timeout        time.Duration
+	MaxTimeout     time.Duration
+	PidsLimit      int
+	PollInterval   time.Duration
+	Grace          time.Duration
+	MaxOutputBytes int
 }
 
-// FromEnv reads the active guard configuration from environment variables,
-// falling back to safe defaults on unset or invalid values.
 func FromEnv() Config {
 	memMB := parseNonNegLimit(os.Getenv(EnvToolMemoryLimitMB), DefaultToolMemoryLimitMB)
 	timeoutS := parsePositiveInt(os.Getenv(EnvToolTimeoutS), DefaultToolTimeoutS)
@@ -87,8 +82,6 @@ func (c Config) withDefaults() Config {
 	return c
 }
 
-// MemoryLimitBytes returns the configured per-command memory cap in bytes,
-// or 0 when disabled.
 func (c Config) MemoryLimitBytes() int64 {
 	if c.MemoryLimitMB <= 0 || int64(c.MemoryLimitMB) > math.MaxInt64/(1<<20) {
 		return 0
@@ -96,8 +89,6 @@ func (c Config) MemoryLimitBytes() int64 {
 	return int64(c.MemoryLimitMB) * 1024 * 1024
 }
 
-// ResolveTimeout computes the effective timeout for a Bash invocation given an
-// optional model-supplied timeout_ms.
 func (c Config) ResolveTimeout(requestedMS int) time.Duration {
 	c = c.withDefaults()
 	if requestedMS <= 0 {
@@ -109,10 +100,8 @@ func (c Config) ResolveTimeout(requestedMS int) time.Duration {
 	return time.Duration(requestedMS) * time.Millisecond
 }
 
-// RSSWatchdogAvailable reports whether sampled per-command memory enforcement is enabled.
 func (c Config) RSSWatchdogAvailable() bool { return c.MemoryLimitBytes() > 0 && watchdogAvailable() }
 
-// Summary formats the active resource limits for startup logs.
 func (c Config) Summary() string {
 	c = c.withDefaults()
 	mem := "disabled"

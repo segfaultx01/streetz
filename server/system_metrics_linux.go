@@ -116,7 +116,6 @@ func cgroupMemoryUsage(d controllerDirs) (uint64, bool) {
 	return n, err == nil
 }
 
-// The effective bound is the smallest finite limit from leaf to mount root.
 func cgroupLimit(d controllerDirs, v2Name, v1Name string) uint64 {
 	if d.leaf == "" {
 		return 0
@@ -128,7 +127,6 @@ func cgroupLimit(d controllerDirs, v2Name, v1Name string) uint64 {
 	var limit uint64
 	for dir := d.leaf; ; dir = filepath.Dir(dir) {
 		n, err := readUint(filepath.Join(dir, name))
-		// v1 represents unlimited memory with a large page-aligned sentinel.
 		if err == nil && n > 0 && (d.v2 || name != "memory.limit_in_bytes" || n < 1<<62) && (limit == 0 || n < limit) {
 			limit = n
 		}

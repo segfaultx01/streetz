@@ -27,8 +27,6 @@ type CredentialAccount struct {
 	Protocol string `json:"protocol,omitempty"`
 }
 
-// These are verified references and bounded excerpts, not full packet snapshots.
-// The original capture can be opened while it remains in the traffic store.
 type CredentialTraffic struct {
 	ID       string `json:"id"`
 	URL      string `json:"url"`
@@ -63,8 +61,6 @@ func CredentialSourceHash(content string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// The dependent switch and its parent are committed atomically. Turning the
-// parent off also clears binding, so re-enabling never silently enables binding.
 func (d *DB) SetCredentialAgentSettings(ctx context.Context, enabled, binding *bool) error {
 	return d.SetIntelligenceSettings(ctx, nil, enabled, binding)
 }
@@ -109,17 +105,17 @@ func (d *DB) SetIntelligenceSettings(ctx context.Context, recording, enabled, bi
 	}
 	if !record {
 		if enabled != nil && *enabled {
-			return fmt.Errorf("%w: 请先开启 Agent 自动记录，再开启 Agent 开关", ErrIntelligenceInvalid)
+			return fmt.Errorf("%w: please enable Agent auto-recording before enabling the Agent toggle", ErrIntelligenceInvalid)
 		}
 		if binding != nil && *binding {
-			return fmt.Errorf("%w: 请依次开启 Agent 自动记录和 Agent 开关", ErrIntelligenceInvalid)
+			return fmt.Errorf("%w: please enable Agent auto-recording and the Agent toggle in order", ErrIntelligenceInvalid)
 		}
 		on = false
 		bind = false
 	}
 	if !on {
 		if binding != nil && *binding {
-			return fmt.Errorf("%w: 请先开启 Agent 开关，再启用绑定流量", ErrIntelligenceInvalid)
+			return fmt.Errorf("%w: please enable the Agent toggle before enabling traffic binding", ErrIntelligenceInvalid)
 		}
 		bind = false
 	}
@@ -131,9 +127,6 @@ func (d *DB) SetIntelligenceSettings(ctx context.Context, recording, enabled, bi
 	return tx.Commit()
 }
 
-// One durable lease per record, shared by all application processes. Errors do
-// not retry every tick; explicit retry queues the record again. Expired leases
-// recover interrupted runs after restart. No task lock is held during LLM I/O.
 func (d *DB) ClaimCredentialJob(ctx context.Context, bind bool, taskID int64) (*Intelligence, error) {
 	tx, err := d.BeginTx(ctx, nil)
 	if err != nil {
@@ -173,8 +166,6 @@ func (d *DB) FinishCredentialJob(ctx context.Context, item *Intelligence, result
 		return err
 	}
 	defer tx.Rollback()
-	// Serialize completion with both settings toggles. A disabled feature cannot
-	// publish a newly derived result or newly matched traffic after switching off.
 	if _, err = tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(7337741006)`); err != nil {
 		return err
 	}

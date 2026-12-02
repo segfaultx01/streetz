@@ -87,8 +87,6 @@ func TestProxyAdmissionRechecksReasonAfterSnapshot(t *testing.T) {
 	}
 	s := newAdmissionTestServer(m, nil)
 	s.engine.Pause(task.ID, agent.AbortPausedByProxy)
-	// Simulate a user re-pause winning after proxyReconnectSuccess took its
-	// snapshot but before the admission lock was acquired.
 	if _, err := m.pg.Exec(`UPDATE tasks SET pause_reason='paused_by_user' WHERE id=$1`, task.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -304,7 +302,6 @@ func TestProxyPauseDoesNotReviveExhaustedOrNonProxyTasks(t *testing.T) {
 	exhaustedBefore := exhausted.lifecycleSnapshot()
 	userBefore := userPaused.lifecycleSnapshot()
 
-	// A no-op proxy pause on an already paused task must not reset either state.
 	s.pauseProxyTask(exhausted.ID, errors.New("another proxy failure"))
 	s.pauseProxyTask(userPaused.ID, errors.New("proxy failure while user paused"))
 	if got := exhausted.lifecycleSnapshot(); got.ReconnectNextAt != exhaustedBefore.ReconnectNextAt || !got.ReconnectExhausted || got.ReconnectLastError != exhaustedBefore.ReconnectLastError {
@@ -314,8 +311,6 @@ func TestProxyPauseDoesNotReviveExhaustedOrNonProxyTasks(t *testing.T) {
 		t.Fatalf("user-paused task was mutated: before=%+v after=%+v", userBefore, got)
 	}
 
-	// A genuinely new proxy pause of another running task initializes only that
-	// task's reconnect round.
 	s.pauseProxyTask(other.ID, errors.New("new proxy failure"))
 	if got := exhausted.lifecycleSnapshot(); got.ReconnectNextAt != exhaustedBefore.ReconnectNextAt || !got.ReconnectExhausted {
 		t.Fatalf("subsequent proxy pause revived exhausted task: %+v", got)
@@ -370,8 +365,6 @@ func TestProxyReconnectDropsStaleProbeFailureAfterNewRound(t *testing.T) {
 	s := newAdmissionTestServer(m, nil)
 	m.SetTaskControlMutex(&s.concMu)
 	m.globalProxy = "http://proxy.invalid"
-	// Keep the canceled test server from starting its supervisor. The test owns
-	// the reconnect tick and injects a blocking probe below.
 	s.proxyReconnect.mu.Lock()
 	s.proxyReconnect.wake = make(chan struct{}, 1)
 	s.proxyReconnect.mu.Unlock()

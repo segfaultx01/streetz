@@ -1,6 +1,3 @@
-// Command artex runs the ARTEX backend: the dual SQLite graph stores,
-// the event-driven exploration engine, and the JSON HTTP API consumed by the
-// shadcn/ui frontend.
 package main
 
 import (
@@ -23,8 +20,6 @@ import (
 	"github.com/Autumn-27/artex/server"
 )
 
-// version is the build version, injected at release time via
-// -ldflags "-X main.version=<tag>". Defaults to "dev" for local builds.
 var version = "dev"
 
 const banner = `
@@ -35,18 +30,13 @@ const banner = `
 /_/   \_\_| \_\|_| |_____/_/\_\
 `
 
-// printBanner writes the startup banner + version/runtime info to stdout.
 func printBanner(addr string) {
 	fmt.Print(banner)
-	fmt.Println("  AI 自主渗透测试系统")
-	fmt.Printf("  版本 %s  ·  %s/%s  ·  %s  ·  监听 %s\n\n",
+	fmt.Println("  AI Autonomous Penetration Testing System")
+	fmt.Printf("  Version %s  ·  %s/%s  ·  %s  ·  Listening on %s\n\n",
 		version, runtime.GOOS, runtime.GOARCH, runtime.Version(), addr)
 }
 
-// main only maps run's result onto the process exit code. The exit code is part
-// of the update protocol — the supervising start script reads it to decide
-// whether to relaunch us (see selfupdate.ExitRestart) — so the body has to live
-// in a function that can *return* rather than os.Exit past its own defers.
 func main() {
 	if code, handled := toolguard.BackgroundHelper(os.Args[1:]); handled {
 		os.Exit(code)
@@ -62,46 +52,35 @@ func run() int {
 	)
 	flag.Parse()
 
-	// hand the build version to the server package so GET /api/health can report it
-	// to the frontend top bar.
 	server.BuildVersion = version
 
 	printBanner(*addr)
 
-	// capture backend logs into the in-memory sink (still to stderr) so the /logs
-	// page can show a live log stream. Do this first, to catch startup logs too.
 	server.StartLogCapture()
 
-	// Self-update bootstrap: swap in a staged binary, or count a post-swap boot
-	// attempt and roll back if the new build keeps dying. Must run before we open
-	// the stores or bind a port — this may end with "exit and let the start script
-	// relaunch me", and there is no point paying for either first.
 	action, upState := selfupdate.Bootstrap()
 	server.SetBootUpdateState(upState)
 	if action == selfupdate.Restart {
 		return selfupdate.ExitRestart
 	}
 
-	// surface which config file the binary reads (absolute, so `go run`'s relative
-	// "config.json" — resolved against the CWD — is unambiguous).
 	cfgPath := config.Path()
 	if abs, e := filepath.Abs(cfgPath); e == nil {
 		cfgPath = abs
 	}
 	if _, e := os.Stat(cfgPath); e == nil {
-		log.Printf("[config] 配置文件: %s", cfgPath)
+		log.Printf("[config] Config file: %s", cfgPath)
 	} else {
-		log.Printf("[config] 配置文件: %s (不存在 — 将仅尝试环境变量 ARTEX_PG_DSN)", cfgPath)
+		log.Printf("[config] Config file: %s (not found -- will try env var ARTEX_PG_DSN only)", cfgPath)
 	}
 
-	// 页面「恢复备份」暂存的数据必须在任何组件打开数据目录与数据库之前装好。
 	skillDir := config.SkillDir()
 	if abs, err := filepath.Abs(skillDir); err == nil {
 		skillDir = abs
 	}
 	restoreResult, err := server.ApplyPendingRestore(*dataDir, skillDir)
 	if err != nil {
-		log.Printf("[backup] 恢复文件替换未完成，终止本次启动等待重试：%v", err)
+		log.Printf("[backup] Restore file replacement incomplete, aborting startup to await retry: %v", err)
 		return 1
 	}
 	server.SetBootRestoreResult(restoreResult)
@@ -117,14 +96,11 @@ func run() int {
 	}
 	defer mgr.Close()
 
-	// Surviving this long means a freshly swapped-in build actually works, so drop
-	// the upgrade marker and stop counting attempts. Until it fires, every boot
-	// increments the count and a build that keeps dying gets rolled back.
 	settle := time.AfterFunc(selfupdate.SettleDelay, selfupdate.Settle)
 	defer settle.Stop()
 
-	log.Printf("[config] skill 目录: %s", skillDir)
-	log.Printf("[config] 工具资源限制: %s", toolguard.FromEnv().Summary())
+	log.Printf("[config] Skill directory: %s", skillDir)
+	log.Printf("[config] Tool resource limits: %s", toolguard.FromEnv().Summary())
 	srv := server.New(ctx, mgr, skillDir, *dataDir, config.BaseDir())
 	defer srv.Close()
 	httpSrv := &http.Server{
@@ -140,9 +116,6 @@ func run() int {
 		}
 	}()
 
-	// Two ways out: a signal (normal stop → exit 0, the start script stops looping)
-	// or a staged update / rollback (→ exit 75, the script relaunches us and the
-	// bootstrap above installs the new build).
 	code := 0
 	select {
 	case <-ctx.Done():
@@ -158,9 +131,6 @@ func run() int {
 	return code
 }
 
-// shutdownContext deliberately does not derive from signalCtx. If it did, the
-// parent's plain context.Canceled could win the race before AbortShutdown was
-// attached to the child, losing the diagnostic cause in every running Agent.
 func shutdownContext(signalCtx context.Context) (context.Context, context.CancelCauseFunc) {
 	ctx, shutdown := context.WithCancelCause(context.Background())
 	go func() {

@@ -34,7 +34,6 @@ const (
 	proxyPoolMaxProbeConcurrency = 4
 )
 
-// ProxyPoolEntry is the public shape. URL is always masked in API responses.
 type ProxyPoolEntry struct {
 	ID                  string    `json:"id"`
 	URL                 string    `json:"url"`
@@ -72,8 +71,6 @@ type ProxyImportError struct {
 	Error string `json:"error"`
 }
 
-// ParseProxyBatch accepts one proxy URL per line. Optional name and remark may
-// follow as URL|name|remark. Duplicates are reported once and skipped.
 func ParseProxyBatch(raw string) ([]ProxyPoolEntry, []ProxyImportError) {
 	var out []ProxyPoolEntry
 	var errs []ProxyImportError
@@ -92,7 +89,7 @@ func ParseProxyBatch(raw string) ([]ProxyPoolEntry, []ProxyImportError) {
 		}
 		key := proxyURLKey(u)
 		if seen[key] {
-			errs = append(errs, ProxyImportError{Line: n + 1, Input: maskSecrets(line), Error: "重复代理，已跳过"})
+			errs = append(errs, ProxyImportError{Line: n + 1, Input: maskSecrets(line), Error: "Duplicate proxy, skipped"})
 			continue
 		}
 		seen[key] = true
@@ -103,8 +100,6 @@ func ParseProxyBatch(raw string) ([]ProxyPoolEntry, []ProxyImportError) {
 		if len(parts) > 2 {
 			remark = strings.TrimSpace(parts[2])
 		}
-		// New entries have not failed yet.  Keep them available until a probe
-		// establishes a consecutive-failure streak.
 		out = append(out, ProxyPoolEntry{ID: fmt.Sprintf("proxy-%d-%d", time.Now().UnixNano(), n+1), URL: rawURL, Name: name, Remark: remark, Enabled: true, Health: "unknown"})
 	}
 	return out, errs
@@ -310,7 +305,7 @@ func (m *Manager) applyActiveProxyLockedWithHealth(id, reason string, allowUnhea
 		next = ""
 	}
 	if id != "" && next == "" {
-		return errors.New("代理未启用或不健康")
+		return errors.New("Proxy is disabled or unhealthy")
 	}
 	m.mu.RLock()
 	from := m.globalProxy
@@ -334,7 +329,6 @@ func (m *Manager) applyActiveProxyLockedWithHealth(id, reason string, allowUnhea
 			m.proxyPool.logs = m.proxyPool.logs[len(m.proxyPool.logs)-20:]
 		}
 	}
-	// Browser MCP reads the current capture/upstream route on each reconciliation.
 	if m.pg != nil {
 		m.syncBrowserMCPProxy()
 	}
@@ -454,13 +448,13 @@ func (m *Manager) proxyHealthConfig() (threshold int, cooldown, interval time.Du
 
 func (m *Manager) SetProxyPoolSettings(timed bool, interval int, onFailure bool, strategy string, threshold, cooldown, healthInterval int) error {
 	if interval < minProxyRotateInterval {
-		return fmt.Errorf("定时轮换间隔不能小于 %d 秒", minProxyRotateInterval)
+		return fmt.Errorf("Scheduled rotation interval must be at least %d seconds", minProxyRotateInterval)
 	}
 	if strategy != "sequential" && strategy != "random" {
-		return errors.New("proxy_rotate_strategy 必须是 sequential 或 random")
+		return errors.New("proxy_rotate_strategy must be sequential or random")
 	}
 	if threshold < 1 || cooldown < 1 || healthInterval < 1 {
-		return errors.New("健康检查参数必须大于 0")
+		return errors.New("Health check parameters must be greater than 0")
 	}
 	return m.pg.SetSettingsAtomic(context.Background(), map[string]string{settingProxyRotateTimed: fmt.Sprint(timed), settingProxyRotateInterval: fmt.Sprint(interval), settingProxyRotateFailure: fmt.Sprint(onFailure), settingProxyRotateStrategy: strategy, settingProxyHealthThreshold: fmt.Sprint(threshold), settingProxyHealthCooldown: fmt.Sprint(cooldown), settingProxyHealthInterval: fmt.Sprint(healthInterval)})
 }
@@ -538,8 +532,6 @@ func (s *Server) proxyPoolTickLocked(forceHealth bool) proxyPoolTickOutcome {
 	s.m.proxyPool.mu.Lock()
 	healthDue := s.m.proxyPool.lastHealth.IsZero() || now.Sub(s.m.proxyPool.lastHealth) >= healthInterval
 	if !healthDue {
-		// A cooling member becomes probe-eligible at its own cooldown deadline;
-		// do not make it wait for the next full health-check interval.
 		for _, e := range s.m.proxyPool.entries {
 			if e.Enabled && strings.TrimSpace(e.RawURL) != "" && e.Health == "unhealthy-cooling" && (e.LastCheckedAt.IsZero() || now.Sub(e.LastCheckedAt) >= cooldown) {
 				healthDue = true
@@ -597,11 +589,6 @@ func (s *Server) proxyPoolTickLocked(forceHealth bool) proxyPoolTickOutcome {
 		}
 	}
 
-	// Health reconciliation runs before timed rotation. This matters when an
-	// import starts a fresh probe round: tasks are not paused or rerouted until
-	// the new members have been checked. A successful recovery switch already
-	// selected the best available member for this round, so avoid immediately
-	// rotating away from it.
 	timed, rotateInterval, _, _ := s.m.proxyRotateConfig()
 	if timed && !outcome.switched {
 		s.m.proxyPool.mu.Lock()
@@ -670,14 +657,14 @@ func (s *Server) reconcileProxyPoolAfterProbe(activeConfirmed bool) bool {
 		}
 	}
 	if id == "" && enabled > 0 && allCooling && (activeID != "" || strings.TrimSpace(s.m.GlobalProxy()) != "") {
-		s.pauseAllProxyTasks(errors.New("代理池暂无健康成员"))
+		s.pauseAllProxyTasks(errors.New("No healthy members available in the Proxy pool"))
 	}
 	return false
 }
 
 func (m *Manager) activateProxyID(id, reason string) error {
 	if m.proxyPool == nil {
-		return errors.New("代理池未初始化")
+		return errors.New("Proxy pool is not initialized")
 	}
 	m.proxyPool.mu.Lock()
 	defer m.proxyPool.mu.Unlock()
@@ -779,7 +766,7 @@ func (s *Server) importProxyPool(w http.ResponseWriter, r *http.Request) {
 			if i := strings.LastIndex(p.ID, "-"); i >= 0 {
 				_, _ = fmt.Sscanf(p.ID[i+1:], "%d", &line)
 			}
-			errs = append(errs, ProxyImportError{Line: line, Input: maskSecrets(p.URL), Error: "重复代理，已跳过"})
+			errs = append(errs, ProxyImportError{Line: line, Input: maskSecrets(p.URL), Error: "Duplicate proxy, skipped"})
 			continue
 		}
 		u, _ := traffic.ValidateProxyURL(p.URL)
@@ -832,8 +819,6 @@ func (s *Server) importProxyPool(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	// Probe imported/unchecked entries before any pool-wide pause decision. The
-	// task state is untouched until this round has completed.
 	s.proxyPoolTick()
 	entriesOut, activeOut, logs := s.m.ProxyPoolSnapshot()
 	writeJSON(w, 200, map[string]any{"entries": entriesOut, "active_id": activeOut, "switch_log": logs, "errors": errs})
@@ -893,7 +878,7 @@ func (s *Server) updateProxyPool(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.m.proxyPool == nil {
-		writeErr(w, 404, "代理池为空")
+		writeErr(w, 404, "Proxy pool is empty")
 		return
 	}
 	needPause := false
@@ -918,8 +903,6 @@ func (s *Server) updateProxyPool(w http.ResponseWriter, r *http.Request) {
 			}
 			e.RawURL, e.URL = raw, maskSecrets(raw)
 			if e.ID == s.m.proxyPool.active && e.Enabled && raw != "" {
-				// A validated edit replaces the endpoint and starts a fresh health round,
-				// including when the old endpoint was cooling down.
 				e.Health, e.ConsecutiveFailures, e.LastError = "healthy", 0, ""
 			}
 		}
@@ -955,7 +938,6 @@ func (s *Server) updateProxyPool(w http.ResponseWriter, r *http.Request) {
 						}
 					}
 					if next == "" {
-						// Fall through to the enabled-member fallback below.
 					} else {
 						if err := s.m.applyActiveProxyLocked(next, "manual"); err != nil {
 							s.m.proxyPool.mu.Unlock()
@@ -967,10 +949,6 @@ func (s *Server) updateProxyPool(w http.ResponseWriter, r *http.Request) {
 					}
 				}
 				if !routed {
-					// A disabled or cleared active member must never remain the
-					// runtime route. Keep traffic on any surviving enabled member,
-					// including a cooling one, until the normal reconnect loop can
-					// establish a healthy route.
 					next := ""
 					for _, candidate := range s.m.proxyPool.entries {
 						if candidate.ID != id && candidate.Enabled && candidate.RawURL != "" {
@@ -1009,7 +987,7 @@ func (s *Server) updateProxyPool(w http.ResponseWriter, r *http.Request) {
 		}
 		s.m.proxyPool.mu.Unlock()
 		if needPause {
-			s.pauseAllProxyTasks(errors.New("代理池暂无健康成员"))
+			s.pauseAllProxyTasks(errors.New("No healthy members available in the Proxy pool"))
 		}
 		if switched {
 			s.proxyReconnectSuccess()
@@ -1021,13 +999,13 @@ func (s *Server) updateProxyPool(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.m.proxyPool.mu.Unlock()
-	writeErr(w, 404, "代理不存在")
+	writeErr(w, 404, "Proxy not found")
 }
 
 func (s *Server) deleteProxyPool(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	if s.m.proxyPool == nil {
-		writeErr(w, 404, "代理不存在")
+		writeErr(w, 404, "Proxy not found")
 		return
 	}
 	needPause := false
@@ -1046,7 +1024,7 @@ func (s *Server) deleteProxyPool(w http.ResponseWriter, r *http.Request) {
 	}
 	if !found {
 		s.m.proxyPool.mu.Unlock()
-		writeErr(w, 404, "代理不存在")
+		writeErr(w, 404, "Proxy not found")
 		return
 	}
 	s.m.proxyPool.entries = out
@@ -1060,8 +1038,6 @@ func (s *Server) deleteProxyPool(w http.ResponseWriter, r *http.Request) {
 			}
 			switched = true
 		} else {
-			// Keep runtime traffic attached to a surviving pool member even when
-			// every remaining member is cooling down; never retain the deleted URL.
 			next := ""
 			for _, e := range s.m.proxyPool.entries {
 				if e.Enabled && e.RawURL != "" {
@@ -1082,9 +1058,6 @@ func (s *Server) deleteProxyPool(w http.ResponseWriter, r *http.Request) {
 					writeErr(w, 500, maskSecrets(err.Error()))
 					return
 				}
-				// Clearing the last usable route leaves no proxy to recover.
-				// Only an enabled member that is actually cooling warrants the
-				// pool-wide proxy pause barrier.
 				for _, candidate := range s.m.proxyPool.entries {
 					if candidate.Enabled && candidate.RawURL != "" && candidate.Health == "unhealthy-cooling" {
 						needPause = true
@@ -1104,7 +1077,7 @@ func (s *Server) deleteProxyPool(w http.ResponseWriter, r *http.Request) {
 	}
 	s.m.proxyPool.mu.Unlock()
 	if needPause {
-		s.pauseAllProxyTasks(errors.New("代理池暂无健康成员"))
+		s.pauseAllProxyTasks(errors.New("No healthy members available in the Proxy pool"))
 	}
 	if switched {
 		s.proxyReconnectSuccess()
@@ -1143,7 +1116,7 @@ func (s *Server) testProxyPoolEntry(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	writeErr(w, 404, "代理不存在")
+	writeErr(w, 404, "Proxy not found")
 }
 
 func (s *Server) testAllProxyPool(w http.ResponseWriter, r *http.Request) {

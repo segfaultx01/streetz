@@ -63,7 +63,6 @@ func TestCheckpointDeepCopyAndBoundaries(t *testing.T) {
 	if string(before) != string(after) {
 		t.Fatal("published checkpoint aliases structured input")
 	}
-	// Auxiliary/compaction calls lack the model-attempt marker.
 	_, _, _, _ = p.Complete(ctx, llm.CompletionRequest{Messages: []llm.Message{llm.UserText("summary request")}})
 	if len(snapshots) != 2 {
 		t.Fatal("auxiliary completion replaced snapshot")
@@ -177,7 +176,7 @@ func TestServiceNoToolsAndUsageOnFailure(t *testing.T) {
 			before := fixture()
 			req, _ := CloneRequest(before)
 			out, err := (SideQuestionService{p}).Answer(t.Context(), req, streaming, nil)
-			if err != nil || calls != 1 || !out.ToolUse || !strings.Contains(out.Text, "不能执行工具") || out.Usage.InputTokens != 11 {
+			if err != nil || calls != 1 || !out.ToolUse || !strings.Contains(out.Text, "Cannot execute tools") || out.Usage.InputTokens != 11 {
 				t.Fatalf("answer %+v calls=%d err=%v", out, calls, err)
 			}
 			if !reflect.DeepEqual(before, req) {

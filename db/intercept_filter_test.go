@@ -41,13 +41,12 @@ func TestInterceptApprovalFilters(t *testing.T) {
 						ruleID = rule.ID
 					}
 					if source == "model" {
-						reason = "[模型] fixture"
+						reason = "[Model] fixture"
 					}
 					id, err := d.CreateDecidedIntercept(ruleID, 0, task, "test", "Bash", []byte(`{"command":"fixture"}`), status, reason)
 					if err != nil {
 						t.Fatal(err)
 					}
-					// Legacy source fields and tied timestamps must filter/page consistently.
 					if i == 0 {
 						if _, err = d.Exec(`UPDATE intercept_pending SET decision_source='' WHERE id=$1`, id); err != nil {
 							t.Fatal(err)
@@ -122,12 +121,10 @@ func TestInterceptApprovalFilters(t *testing.T) {
 	if err != nil || globalRes.Total != baseline+4 {
 		t.Fatalf("global filter count=%d want=%d err=%v", globalRes.Total, baseline+4, err)
 	}
-	// Values must remain SQL parameters even for direct store callers.
 	res, err = d.ListTaskInterceptsPage(scope, 1, 20, InterceptApprovalFilter{Status: "denied' OR 1=1 --"})
 	if err != nil || res.Total != 0 || len(res.Items) != 0 {
 		t.Fatalf("invalid value escaped filter: %d %v", res.Total, err)
 	}
-	// A rule's persisted source survives deletion of its associated rule.
 	_, err = d.Exec(`UPDATE intercept_pending SET decision_source='rule' WHERE task_id=$1 AND rule_id=$2`, scope, rule.ID)
 	if err != nil {
 		t.Fatal(err)
@@ -146,7 +143,7 @@ func TestInterceptApprovalFilters(t *testing.T) {
 	}
 
 	modelInput := json.RawMessage(`{"script_files":[{"path":"scripts/check.py","content":"https://example.test/a?x=100%"}]}`)
-	searchID, err := d.CreateDecidedIntercept(0, 0, scope, "search-agent", "Bash", []byte(`{"command":"python3 scripts/check.py"}`), "denied", "[模型] searched", &InterceptAudit{ModelInput: modelInput, Output: "response contains example.test"})
+	searchID, err := d.CreateDecidedIntercept(0, 0, scope, "search-agent", "Bash", []byte(`{"command":"python3 scripts/check.py"}`), "denied", "[Model] searched", &InterceptAudit{ModelInput: modelInput, Output: "response contains example.test"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -220,8 +217,6 @@ func TestInterceptPendingSummaryAndBoundedCount(t *testing.T) {
 		t.Fatalf("ListTaskInterceptsLimit len=%d err=%v", len(limited), err)
 	}
 
-	// Exercise bounded count cap and unfiltered approximate estimate without
-	// inserting tens of thousands of rows.
 	prevCap := interceptExactCountCap
 	interceptExactCountCap = 5
 	t.Cleanup(func() { interceptExactCountCap = prevCap })

@@ -14,8 +14,6 @@ import (
 	"github.com/Autumn-27/norma/tool"
 )
 
-// Exercise the actual SDK event -> hook -> execution -> result path. No real
-// model or command is used; the probe tool only returns a fixed string.
 func TestCaptureApprovalLifecycle(t *testing.T) {
 	dsn, _, err := db.DSN()
 	if err != nil {
@@ -118,8 +116,6 @@ func TestCaptureApprovalLifecycle(t *testing.T) {
 			}
 			wantUserMessage := "record this review"
 			if initialAction == "allow" {
-				// Routine automatic allows keep decision/execution metadata but
-				// intentionally omit the bulky replay context from the audit row.
 				wantUserMessage = ""
 			}
 			if detail.Status != tc.status || detail.DecisionSource != "model" || a == nil || a.ExecutionStatus != tc.execution || a.ToolUseID != "probe-call" || a.UserMessage != wantUserMessage || a.InitialAction != initialAction || a.ModelFallback != (tc.action == "invalid") || a.ProfileID != 7 {

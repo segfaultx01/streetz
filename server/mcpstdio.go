@@ -48,8 +48,6 @@ type stdioRemoteTool struct {
 	InputSchema map[string]any `json:"inputSchema"`
 }
 
-// tailBuffer keeps the last limit bytes written to it so child-process stderr
-// can surface actionable diagnostics without unbounded memory growth.
 type tailBuffer struct {
 	mu    sync.Mutex
 	limit int
@@ -81,10 +79,6 @@ func (t *tailBuffer) String() string {
 	return strings.TrimSpace(string(t.buf))
 }
 
-// stdioMCPClient speaks JSON-RPC 2.0 over newline-delimited stdio to a child
-// MCP server spawned in an explicit working directory (so file-writing tools
-// such as Playwright's browser_take_screenshot resolve relative paths inside
-// the active agent session/workspace rather than the server binary's CWD).
 type stdioMCPClient struct {
 	server  string
 	w       io.Writer

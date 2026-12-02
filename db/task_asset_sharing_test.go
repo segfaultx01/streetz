@@ -29,7 +29,7 @@ func TestTaskAssetSharingOffAllowsManualAssociations(t *testing.T) {
 	if got, err := assets.GetByIDsInScope(task.ID, ids); err != nil || len(got) != 0 {
 		t.Fatalf("unassociated global assets must be invisible: got=%v err=%v", got, err)
 	}
-	if _, err := assets.AttachAssetsToTask(task.ID, ids[:1], "用户明确选择的测试资产"); err != nil {
+	if _, err := assets.AttachAssetsToTask(task.ID, ids[:1], "Test asset explicitly selected by user"); err != nil {
 		t.Fatal(err)
 	}
 	got, err := assets.GetByIDsInScope(task.ID, ids)

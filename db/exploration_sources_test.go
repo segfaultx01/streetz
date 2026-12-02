@@ -61,8 +61,6 @@ func TestInheritedActivityReadsRequireTerminalIntent(t *testing.T) {
 		t.Fatalf("terminal detail boundary: details=%+v err=%v", details, err)
 	}
 
-	// Reopening a source intent must close every inherited activity read even if
-	// callers still hold a stale terminal-state snapshot.
 	if err := store.SetIntentState(intentID, "running"); err != nil {
 		t.Fatal(err)
 	}
@@ -205,8 +203,6 @@ func TestExplorationDirectSourceReadView(t *testing.T) {
 		t.Fatalf("indirect source must be invisible: node=%+v err=%v", gotGrand, err)
 	}
 
-	// Existing write methods remain bound to currentStore.expID. Passing an
-	// inherited id is a no-op and cannot mutate the source blackboard.
 	if err := currentStore.SetNodeState(sourceFact, "dismissed"); err != nil {
 		t.Fatal(err)
 	}

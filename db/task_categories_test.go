@@ -114,8 +114,6 @@ func TestSetTasksCategoryBatch(t *testing.T) {
 		ids = append(ids, task.ID)
 	}
 
-	// A deleted id must not abort the move for the surviving tasks; it is simply
-	// absent from the returned slice so the caller can report it.
 	missing := int64(1 << 62)
 	updated, moved, err := d.SetTasksCategory(append(append([]int64{}, ids...), missing), &category.ID)
 	if err != nil {
@@ -134,7 +132,6 @@ func TestSetTasksCategoryBatch(t *testing.T) {
 		}
 	}
 
-	// A nil category clears the assignment for the whole batch.
 	updated, moved, err = d.SetTasksCategory(ids, nil)
 	if err != nil || len(updated) != len(ids) || moved != nil {
 		t.Fatalf("clear updated=%v category=%+v err=%v", updated, moved, err)
@@ -175,7 +172,6 @@ func TestSetTasksCategoryRejectsBadInputAtomically(t *testing.T) {
 	if _, _, err := d.SetTasksCategory(oversized, nil); !errors.Is(err, ErrTaskCategoryInvalid) {
 		t.Fatalf("oversized error=%v, want %v", err, ErrTaskCategoryInvalid)
 	}
-	// The rejected calls must leave the task untouched.
 	loaded, _ := d.GetTask(task.ID)
 	if loaded.CategoryID != nil {
 		t.Fatalf("rejected batch mutated task: %+v", loaded)

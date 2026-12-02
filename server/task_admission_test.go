@@ -72,8 +72,6 @@ func TestAdmitAlreadyRunningTaskDoesNotQueueAfterLimitDecrease(t *testing.T) {
 	}()
 
 	s := newAdmissionTestServer(m, nil)
-	// Simulate a task whose long-lived loops were admitted before the limit was
-	// lowered. The other live task makes the current count exceed the new limit.
 	s.engine.started.Store(running.ID, true)
 	queued, err := s.admitTask(running, "resume")
 	if err != nil {
@@ -101,9 +99,6 @@ func TestAdmissionDoesNotOverwriteConcurrentTerminalStatus(t *testing.T) {
 	}
 	defer func() { _, _ = m.DeleteTask(task.ID, DeleteTaskOptions{}) }()
 
-	// Model an Engine terminal commit after admission captured its in-memory
-	// snapshot but before the scheduler UPDATE. Direct DB use intentionally leaves
-	// the live handle stale at its old status for this deterministic interleaving.
 	taskID, _ := strconv.ParseInt(task.ID, 10, 64)
 	if err := m.pg.SetStatus(taskID, "done"); err != nil {
 		t.Fatal(err)
@@ -278,8 +273,6 @@ func TestTimedOutTaskRevivalResetsClockAndSettlingAcrossFIFO(t *testing.T) {
 		t.Fatalf("persisted timeout revival clock/config mismatch: %+v", stored)
 	}
 
-	// Release the only slot and promote the revived task. The test server uses a
-	// cancelled root context so no real Agent call races these state assertions.
 	s.engine.Pause(holder.ID, agent.AbortPausedByUser)
 	if err := m.ApplyTaskPause(holder.ID); err != nil {
 		t.Fatal(err)
@@ -466,8 +459,6 @@ func TestUnavailableTaskWaitsForActiveLLMCallBeforeParking(t *testing.T) {
 	}
 	s.engine.Pause(waiting.ID, agent.AbortPausedByOrchestrator)
 
-	// Model a manual chain edit that makes the task's next-call resolution
-	// unavailable while its old provider is still serving the current call.
 	s.engine.BeginLLMCall(active.ID)
 	available[active.ID] = false
 	s.reconcileConcurrency()
@@ -571,8 +562,6 @@ func TestTaskLLMResolutionRejectsInvalidExplicitProfile(t *testing.T) {
 	}
 }
 
-// An Agent binding outranks the task's LLM chain; roles left unbound keep using
-// the chain, so binding one role does not move the others off it.
 func TestTaskLLMResolutionPrefersAgentBindingOverTaskChain(t *testing.T) {
 	m, err := NewManager(t.TempDir(), "")
 	if err != nil {

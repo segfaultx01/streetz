@@ -1,11 +1,3 @@
-// Package mcphttp contains remote Streamable HTTP and legacy SSE MCP clients.
-//
-// The core mcp package only speaks stdio; this adapts an HTTP/JSON-RPC MCP server
-// to the same tool.CoreTool shape (mcp__server__tool) WITHOUT touching the SDK.
-// It implements the MCP "Streamable HTTP" transport: JSON-RPC over HTTP POST, with
-// the server free to answer either as application/json or a text/event-stream (SSE)
-// carrying the response. Custom headers (e.g. Authorization) come from the MCP
-// row's env map, so a bearer token is configured as {"Authorization":"Bearer …"}.
 package mcphttp
 
 import (
@@ -31,7 +23,6 @@ import (
 const protocolVersion = "2025-06-18"
 const legacySSEProtocolVersion = "2024-11-05"
 
-// ToolName mirrors mcp.ToolName so remote tools share the mcp__server__tool scheme.
 func ToolName(server, name string) string { return "mcp__" + server + "__" + name }
 
 type rpcRequest struct {
@@ -55,8 +46,6 @@ type rpcError struct {
 
 func (e *rpcError) Error() string { return fmt.Sprintf("mcp rpc error %d: %s", e.Code, e.Message) }
 
-// Client is a connection to one remote MCP server. New uses Streamable HTTP;
-// NewSSE uses the legacy GET /sse + POST /message transport.
 type Client struct {
 	server  string
 	url     string
@@ -67,7 +56,6 @@ type Client struct {
 	nextID    int
 	sessionID string
 
-	// legacySSE is the pre-2025 MCP SSE transport used by servers such as GSL5.
 	legacySSE    bool
 	messageURL   string
 	streamBody   io.ReadCloser
@@ -92,10 +80,6 @@ func normalizeHeaders(headers map[string]string) (map[string]string, error) {
 	return out, nil
 }
 
-// New connects to a remote MCP endpoint and performs the initialize handshake.
-// headers are sent on every request (Authorization, custom API keys, …).
-// When insecure is true, TLS certificate verification is skipped so servers that
-// present a self-signed certificate can still be reached (issue #108).
 func New(ctx context.Context, server, url string, headers map[string]string, insecure bool) (*Client, error) {
 	cleanHeaders, err := normalizeHeaders(headers)
 	if err != nil {
@@ -118,15 +102,12 @@ func New(ctx context.Context, server, url string, headers map[string]string, ins
 	return c, nil
 }
 
-// NewSSE connects to the legacy MCP SSE transport: a long-lived GET /sse
-// announces a per-session POST /message endpoint, while JSON-RPC responses are
-// delivered asynchronously as SSE message events.
 func NewSSE(ctx context.Context, server, sseURL string, headers map[string]string, insecure bool) (*Client, error) {
 	cleanHeaders, err := normalizeHeaders(headers)
 	if err != nil {
 		return nil, err
 	}
-	hc := &http.Client{} // the SSE stream is intentionally long-lived.
+	hc := &http.Client{}
 	if insecure {
 		hc.Transport = &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}
 	}
@@ -254,7 +235,6 @@ func (c *Client) initialize(ctx context.Context) error {
 	return c.notify(ctx, "notifications/initialized", map[string]any{})
 }
 
-// Tools lists the server's tools and adapts them to CoreTools.
 func (c *Client) Tools(ctx context.Context) ([]actool.CoreTool, error) {
 	raw, err := c.call(ctx, "tools/list", map[string]any{})
 	if err != nil {
@@ -315,18 +295,11 @@ func (c *Client) wrap(rt remoteTool) actool.CoreTool {
 			for _, blk := range res.Content {
 				text += blk.Text
 			}
-			// 与内置/自定义工具一致：超长输出走 Capture——按会话 MaxOutputChars（默认
-			// 30000）截断，配了 ToolOutputDir 时全量溢写到磁盘只留 head + 指针，避免大
-			// MCP 结果整段灌爆上下文。
 			return actool.Result{Content: []llm.ContentBlock{llm.TextBlock(actool.Capture(tc, text))}, IsError: res.IsError}, nil
 		},
 	})
 }
 
-// Call invokes one tool and returns the concatenated text of its content blocks
-// (ScopeSentry answers with a single JSON text block). Unlike the CoreTool wrapper
-// from Tools(), this bypasses the agent permission (AskUser) layer — it is meant
-// for backend batch jobs (e.g. asset sync) that call MCP tools programmatically.
 func (c *Client) Call(ctx context.Context, tool string, args any) (string, error) {
 	raw, err := c.call(ctx, "tools/call", map[string]any{"name": tool, "arguments": args})
 	if err != nil {
@@ -352,8 +325,6 @@ func (c *Client) Call(ctx context.Context, tool string, args any) (string, error
 	return text.String(), nil
 }
 
-// Close terminates the MCP session best-effort (DELETE with the session id, per the
-// Streamable HTTP spec). Servers that don't track sessions simply ignore it.
 func (c *Client) Close() error {
 	if c.legacySSE {
 		if c.streamCancel != nil {
@@ -388,8 +359,6 @@ func (c *Client) Close() error {
 	return nil
 }
 
-// --- JSON-RPC over Streamable HTTP ---
-
 func (c *Client) call(ctx context.Context, method string, params any) (json.RawMessage, error) {
 	c.mu.Lock()
 	c.nextID++
@@ -413,9 +382,6 @@ func (c *Client) notify(ctx context.Context, method string, params any) error {
 	return err
 }
 
-// roundTrip POSTs one JSON-RPC frame. When expectResp is false (a notification) the
-// server replies 202 Accepted with no body. Otherwise the reply is parsed from JSON
-// or from an SSE stream, whichever the server chose.
 func (c *Client) roundTrip(ctx context.Context, body rpcRequest, expectResp bool) (*rpcResponse, error) {
 	if c.legacySSE {
 		return c.legacyRoundTrip(ctx, body, expectResp)
@@ -451,7 +417,6 @@ func (c *Client) roundTrip(ctx context.Context, body rpcRequest, expectResp bool
 	}
 	defer resp.Body.Close()
 
-	// Capture the session id the server assigns on initialize.
 	if sid == "" {
 		if got := resp.Header.Get("Mcp-Session-Id"); got != "" {
 			c.mu.Lock()
@@ -464,7 +429,7 @@ func (c *Client) roundTrip(ctx context.Context, body rpcRequest, expectResp bool
 		return nil, fmt.Errorf("mcp http %d: %s", resp.StatusCode, readSnippet(resp.Body))
 	}
 	if !expectResp {
-		return nil, nil // notification — no JSON-RPC body to parse
+		return nil, nil
 	}
 	if strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream") {
 		return parseSSE(resp.Body, body.ID)
@@ -476,11 +441,7 @@ func (c *Client) roundTrip(ctx context.Context, body rpcRequest, expectResp bool
 	return &out, nil
 }
 
-// legacyRoundTrip posts to the endpoint announced by GET /sse. The HTTP POST
-// only acknowledges receipt; the JSON-RPC response arrives on the SSE stream.
 func (c *Client) legacyRoundTrip(ctx context.Context, body rpcRequest, expectResp bool) (*rpcResponse, error) {
-	// Serializing calls keeps the first implementation deterministic while the
-	// shared SSE reader still handles asynchronous delivery.
 	c.legacyMu.Lock()
 	defer c.legacyMu.Unlock()
 
@@ -530,8 +491,6 @@ func (c *Client) legacyRoundTrip(ctx context.Context, body rpcRequest, expectRes
 	}
 }
 
-// parseSSE reads an SSE stream and returns the first data frame that is a JSON-RPC
-// response matching wantID (server-to-client requests/notifications are skipped).
 func parseSSE(r io.Reader, wantID int) (*rpcResponse, error) {
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 0, 64*1024), 8*1024*1024)
@@ -553,7 +512,7 @@ func parseSSE(r io.Reader, wantID int) (*rpcResponse, error) {
 	}
 	for sc.Scan() {
 		line := sc.Text()
-		if line == "" { // event boundary
+		if line == "" {
 			if resp, ok := flush(); ok {
 				return resp, nil
 			}

@@ -53,8 +53,6 @@ func TestFindingTimeDirectionAllowlist(t *testing.T) {
 	}
 }
 
-// A newer low-severity record and an older high-severity record make time
-// ordering observably different from severity ordering in both directions.
 func timeSortFixture(t *testing.T) (*DB, *Task, []int64) {
 	t.Helper()
 	d, task, ids := caseTestDB(t)
@@ -163,7 +161,6 @@ func TestFindingCaseTimeSortPages(t *testing.T) {
 			}
 		})
 	}
-	// Filtering a folder uses its matching members' timestamps, not merge time.
 	rows, total, err := d.ListFindingCases(FindingFilter{TaskID: fmt.Sprint(task.ID), Severity: "low", Sort: "time", TimeDirection: "asc"}, 1, 10)
 	if err != nil || total != 2 || len(rows) != 2 || rows[0].Case == nil || rows[0].Case.ID != caseID || rows[1].FindingID != latest {
 		t.Fatalf("filtered case order=%+v total=%d err=%v", rows, total, err)
