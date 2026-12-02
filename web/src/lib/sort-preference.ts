@@ -32,7 +32,6 @@ export function useStoredSortPreference<Field extends string>(
         const direction = parsed.direction === "asc" || parsed.direction === "desc" ? parsed.direction : null;
         if (field && direction) setPreference({ field, direction });
       } catch {
-        // Ignore malformed or legacy preferences and retain the current default.
       }
     }
     setHydrated(true);

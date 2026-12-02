@@ -46,7 +46,7 @@ export default function MCPPage() {
   const [visibility, setVisibility] = React.useState<Record<number, string[]>>({});
 
   const [open, setOpen] = React.useState(false);
-  const [editing, setEditing] = React.useState<MCPServer | null>(null); // null = add mode
+  const [editing, setEditing] = React.useState<MCPServer | null>(null);
   const [tab, setTab] = React.useState<"config" | "tools">("config");
   const [form, setForm] = React.useState<FormState>(emptyForm);
   const [saving, setSaving] = React.useState(false);
@@ -156,7 +156,7 @@ export default function MCPPage() {
               url: form.url.trim(),
               command: "",
               args: [] as string[],
-              env: parseEnv(form.env), // 远程模式下 env 即请求头
+              env: parseEnv(form.env),
               insecure: form.insecure,
             }
           : {

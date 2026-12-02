@@ -10,9 +10,9 @@ import { Pagination, PaginationContent, PaginationEllipsis, PaginationItem } fro
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
 interface TablePaginationProps {
-  page: number; // 1-based
+  page: number;
   pageSize: number;
-  total: number; // total (after filtering)
+  total: number;
   totalApproximate?: boolean;
   totalCapped?: boolean;
   hasMore?: boolean;
@@ -21,7 +21,6 @@ interface TablePaginationProps {
   pageSizeOptions?: number[];
 }
 
-// pageWindows returns the sequence of page numbers / ellipsis to render.
 function pageWindows(page: number, total: number): (number | "...")[] {
   if (total <= 7) return Array.from({ length: total }, (_, i) => i + 1);
   const out: (number | "...")[] = [1];

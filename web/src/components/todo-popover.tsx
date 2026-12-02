@@ -9,11 +9,6 @@ import { localizedError } from "@/i18n/errors";
 import { useLiveTranslation } from "@/i18n/use-live-translation";
 import { cn } from "@/lib/utils";
 
-// TodoPopover shows the latest TodoWrite state of a session (chat conversation or
-// task worker/planner replay). The full todo list isn't in the activity list
-// (detail is lazy), so on open it fetches the detail of the most-recent TodoWrite
-// call — by seq — and parses its {todos:[…]} JSON. Purely client-side; the caller
-// supplies the seq + a detail fetcher (conversation or exploration endpoint).
 export function TodoPopover({
   seq,
   fetchDetail,
@@ -33,7 +28,7 @@ export function TodoPopover({
     setErr("");
     try {
       const detail = await fetchDetail(seq);
-      const start = detail.indexOf("{"); // detail 可能带 "TodoWrite " 前缀
+      const start = detail.indexOf("{");
       const parsed = JSON.parse(start >= 0 ? detail.slice(start) : detail);
       setTodos(Array.isArray(parsed?.todos) ? parsed.todos : []);
     } catch {
@@ -44,7 +39,6 @@ export function TodoPopover({
     }
   }, [seq, fetchDetail]);
 
-  // refetch on each open — todos change as the run progresses.
   React.useEffect(() => {
     if (open) void load();
   }, [open, load]);

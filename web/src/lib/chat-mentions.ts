@@ -55,12 +55,10 @@ export function mentionToken(item: ChatMention) {
     .replace(/[[\]]/g, (char) => (char === "[" ? "（" : "）"))
     .replace(/\s+/g, " ")
     .slice(0, 100);
-  // Stored message syntax is independent of the selected display language.
   return `@[${item.kind}#${item.id} ${label}]`;
 }
 
 export function selectedMentions(value: string, translate?: (key: string) => string) {
-  // Keep recognizing Chinese tokens in saved drafts and conversation history.
   return [
     ...value.matchAll(
       /@\[(finding|asset|company|endpoint|ip|app|root_domain|subdomain|service|漏洞|资产|企业|接口|IP|应用|域名|子域名|服务)#([0-9]+)(?: ([^\]\r\n]*))?\]/g,

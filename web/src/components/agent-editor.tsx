@@ -48,13 +48,8 @@ import type {
 } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-// Traffic tools are host tools gated by the global 流量捕获 switch: bindable, but
-// only usable when capture is on. Keep this list in sync with traffic.SeedToolMetas.
 const TRAFFIC_TOOL_KEYS = new Set(["traffic_search", "traffic_get"]);
 
-// AgentEditor is the tabbed editor for one agent, used inside the agents-page
-// drawer (and reused full-page for deep links). Tabs: 配置与提示词 / MCP / Skill /
-// Tools. Config + prompt save as before; visibility + tool bindings toggle live.
 export function AgentEditor({ agentKey, onSaved }: { agentKey: string; onSaved?: () => void }) {
   const { ui } = useUITranslation();
 
@@ -74,7 +69,6 @@ export function AgentEditor({ agentKey, onSaved }: { agentKey: string; onSaved?:
   const [preview, setPreview] = React.useState("");
   const [maxTurns, setMaxTurns] = React.useState("0");
   const [runSecs, setRunSecs] = React.useState("600");
-  // "" = 跟随(未绑定)；否则为 profile id 字符串
   const [llmProfileId, setLlmProfileId] = React.useState("");
   const [llmProfiles, setLlmProfiles] = React.useState<NonNullable<AgentDetail["llm_profiles"]>>([]);
   const [webSearch, setWebSearch] = React.useState(false);
@@ -83,7 +77,6 @@ export function AgentEditor({ agentKey, onSaved }: { agentKey: string; onSaved?:
   const [wrapupDefault, setWrapupDefault] = React.useState("");
   const [wrapupTurns, setWrapupTurns] = React.useState("0");
   const [wrapupTurnsDefault, setWrapupTurnsDefault] = React.useState(5);
-  // 任务级超时收尾词(仅 worker/planner)
   const [ttSupported, setTtSupported] = React.useState(false);
   const [ttWrapup, setTtWrapup] = React.useState("");
   const [ttWrapupDefault, setTtWrapupDefault] = React.useState("");
@@ -109,7 +102,6 @@ export function AgentEditor({ agentKey, onSaved }: { agentKey: string; onSaved?:
       .then(setSettings)
       .catch(() => {});
   }, []);
-  // global gates: traffic tools need 流量捕获, web search needs the master switch.
   const captureOn = !!settings?.traffic_capture;
   const webSearchGlobalOn = !!settings?.web_search_enabled;
 
@@ -213,7 +205,6 @@ export function AgentEditor({ agentKey, onSaved }: { agentKey: string; onSaved?:
   }
   async function saveConfig() {
     try {
-      // 只提交本 agent 实际展示的字段，避免把未显示项(如 goals 的 max_turns)覆盖成默认。
       const patch: Parameters<typeof api.saveAgentConfig>[1] = {
         llm_profile_id: llmProfileId === "" ? null : Number(llmProfileId),
       };
@@ -230,8 +221,6 @@ export function AgentEditor({ agentKey, onSaved }: { agentKey: string; onSaved?:
       toast.error(ui("screen.6ade7baf8737c0") + (e as Error).message);
     }
   }
-  // applyVis optimistically updates, persists, and toasts success/failure. On
-  // failure it reverts to the prior selection so the UI never lies about state.
   async function applyVis(nextMcp: number[], nextSkill: string[], okMsg: string) {
     const prevMcp = mcpVisible;
     const prevSkill = skillVisible;
@@ -240,7 +229,7 @@ export function AgentEditor({ agentKey, onSaved }: { agentKey: string; onSaved?:
     try {
       await api.setAgentVisibility(agentKey, nextMcp, nextSkill);
       toast.success(okMsg);
-      onSaved?.(); // refresh the list so the card's MCP/Skill counts stay in sync
+      onSaved?.();
     } catch (e) {
       setMcpVisible(prevMcp);
       setSkillVisible(prevSkill);
@@ -267,7 +256,6 @@ export function AgentEditor({ agentKey, onSaved }: { agentKey: string; onSaved?:
   async function toggleTool(t: Tool) {
     const on = t.agents.includes(agentKey);
     const nextAgents = on ? t.agents.filter((k) => k !== agentKey) : [...t.agents, agentKey];
-    // optimistic update
     setTools((ts) => ts.map((x) => (x.key === t.key ? { ...x, agents: nextAgents } : x)));
     try {
       await api.saveTool(t.key, {
@@ -279,7 +267,7 @@ export function AgentEditor({ agentKey, onSaved }: { agentKey: string; onSaved?:
       toast.success(
         ui("screen.3d682ccfd90991", { v0: on ? ui("screen.bd64add6e4c433") : ui("screen.f70c0007f30ff7"), v1: t.key }),
       );
-      onSaved?.(); // refresh the list so the card's 工具 count stays in sync
+      onSaved?.();
     } catch (e) {
       toast.error(ui("screen.d6ac2a6c766f0a") + (e as Error).message);
       reload();
@@ -298,17 +286,10 @@ export function AgentEditor({ agentKey, onSaved }: { agentKey: string; onSaved?:
       </div>
     );
   }
-  // config is meaningless for the conversational main agent and the fixed-budget
-  // goals decomposer; every other agent (workers, custom assistants) honors it.
   const showConfig = agentKey !== "mainagent" && agentKey !== "goals";
-  // web search applies to every conversational/executing agent except the one-shot
-  // goals decomposer; it's gated by the global master switch.
   const showWebSearch = agentKey !== "goals";
-  // interactive shell (持久 PTY 会话工具族) 同样对除 goals 外的 agent 开放;无全局门控。
   const showInteractiveShell = agentKey !== "goals";
-  // 每个 agent(含 goals/mainagent)都跑在某个 LLM 上,故「默认模型」绑定对所有 agent 开放。
   const showLLM = true;
-  // triggers (P3) only attach to custom agents.
   const isCustom = !!detail && !detail.agent?.builtin;
 
   return (
@@ -322,7 +303,7 @@ export function AgentEditor({ agentKey, onSaved }: { agentKey: string; onSaved?:
         {isCustom && <TabsTrigger value="triggers">{ui("screen.250bf9d56316ae")}</TabsTrigger>}
       </TabsList>
 
-      {/* 配置 + 提示词 */}
+      { }
       <TabsContent value="prompt" className="min-h-0 flex-1 overflow-y-auto px-4 pb-4">
         <div className="grid gap-4">
           {(showLLM || showConfig || showWebSearch || showInteractiveShell) && (
@@ -534,7 +515,7 @@ export function AgentEditor({ agentKey, onSaved }: { agentKey: string; onSaved?:
             </ul>
           </div>
 
-          {/* 查看版本 dialog */}
+          { }
           <Dialog
             open={!!viewVer}
             onOpenChange={(o) => {
@@ -594,7 +575,7 @@ export function AgentEditor({ agentKey, onSaved }: { agentKey: string; onSaved?:
             </DialogContent>
           </Dialog>
 
-          {/* 版本对比 dialog */}
+          { }
           <Dialog
             open={!!diffVer}
             onOpenChange={(o) => {
@@ -625,7 +606,7 @@ export function AgentEditor({ agentKey, onSaved }: { agentKey: string; onSaved?:
         </div>
       </TabsContent>
 
-      {/* 收尾提示词 */}
+      { }
       <TabsContent value="wrapup" className="min-h-0 flex-1 overflow-y-auto px-4 pb-4">
         <div className="grid gap-3">
           <p className="text-muted-foreground text-xs leading-relaxed">
@@ -753,7 +734,7 @@ export function AgentEditor({ agentKey, onSaved }: { agentKey: string; onSaved?:
         </div>
       </TabsContent>
 
-      {/* MCP 可见性 */}
+      { }
       <TabsContent value="mcp" className="min-h-0 flex-1 overflow-y-auto px-4 pb-4">
         <p className="text-muted-foreground mb-3 text-xs">{ui("screen.7864345492d30e")}</p>
         <div className="grid gap-2">
@@ -768,7 +749,7 @@ export function AgentEditor({ agentKey, onSaved }: { agentKey: string; onSaved?:
         </div>
       </TabsContent>
 
-      {/* Skill 可见性 */}
+      { }
       <TabsContent value="skill" className="min-h-0 flex-1 overflow-y-auto px-4 pb-4">
         <p className="text-muted-foreground mb-3 text-xs">{ui("screen.33962f5058dca4")}</p>
         <div className="grid gap-2">
@@ -783,13 +764,13 @@ export function AgentEditor({ agentKey, onSaved }: { agentKey: string; onSaved?:
         </div>
       </TabsContent>
 
-      {/* Tools 绑定 */}
+      { }
       <TabsContent value="tools" className="min-h-0 flex-1 overflow-y-auto px-4 pb-4">
         <p className="text-muted-foreground mb-3 text-xs">{ui("screen.a211dbb9e2abc9")}</p>
         <div className="grid gap-2">
           {tools.map((t) => {
             const isTraffic = TRAFFIC_TOOL_KEYS.has(t.key);
-            const gated = isTraffic && !captureOn; // traffic tools need 流量捕获 on
+            const gated = isTraffic && !captureOn;
             return (
               <label
                 key={t.key}
@@ -827,7 +808,7 @@ export function AgentEditor({ agentKey, onSaved }: { agentKey: string; onSaved?:
         </div>
       </TabsContent>
 
-      {/* 触发(P3, 仅自定义 agent) */}
+      { }
       {isCustom && (
         <TabsContent value="triggers" className="min-h-0 flex-1 overflow-y-auto px-4 pb-4">
           <AgentTriggersTab agentKey={agentKey} agent={detail?.agent} />
@@ -837,7 +818,6 @@ export function AgentEditor({ agentKey, onSaved }: { agentKey: string; onSaved?:
   );
 }
 
-// ---------- Diff helpers ----------
 
 type DiffLine = { type: "same" | "add" | "del"; text: string };
 
@@ -891,15 +871,11 @@ function DiffView({ oldText, newText }: { oldText: string; newText: string }) {
   );
 }
 
-// AgentTriggersTab manages a custom agent's P3 triggers: list + add + delete.
-// Each trigger fires (定时/发现finding/目标达成/任务超时/工具调用，可多选) → a new conversation runs
-// in parallel with the base user message + auto context appended by the backend.
 function AgentTriggersTab({ agentKey, agent }: { agentKey: string; agent?: Agent }) {
   const { ui } = useUITranslation();
 
   const [triggers, setTriggers] = React.useState<AgentTrigger[]>([]);
   const [tools, setTools] = React.useState<Tool[]>([]);
-  // 触发后处理策略(每 agent);初值来自 agent detail,改动即保存。
   const [runMode, setRunMode] = React.useState<"serial" | "parallel">(agent?.trigger_run_mode ?? "serial");
   const [mergeMode, setMergeMode] = React.useState<"by_task" | "all" | "none">(agent?.trigger_merge_mode ?? "all");
   const [maxParallel, setMaxParallel] = React.useState(String(agent?.trigger_max_parallel ?? 5));
@@ -935,7 +911,6 @@ function AgentTriggersTab({ agentKey, agent }: { agentKey: string; agent?: Agent
   const [taskCreateMsg, setTaskCreateMsg] = React.useState("");
   const [toolNames, setToolNames] = React.useState<string[]>([]);
   const [saving, setSaving] = React.useState(false);
-  // null = 新增模式；非 null = 正在编辑该 id 的触发器。
   const [editingId, setEditingId] = React.useState<number | null>(null);
 
   const reload = React.useCallback(() => {
@@ -958,7 +933,6 @@ function AgentTriggersTab({ agentKey, agent }: { agentKey: string; agent?: Agent
     setToolNames((prev) => (prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]));
   }
 
-  // resetForm 清空表单并回到「新增」模式。
   function resetForm() {
     setEditingId(null);
     setOnInterval(false);
@@ -977,7 +951,6 @@ function AgentTriggersTab({ agentKey, agent }: { agentKey: string; agent?: Agent
     setToolNames([]);
   }
 
-  // startEdit 把某条已有触发器灌进表单,进入「编辑」模式。
   function startEdit(t: AgentTrigger) {
     setEditingId(t.id);
     setOnInterval(t.interval_sec > 0);
@@ -996,7 +969,6 @@ function AgentTriggersTab({ agentKey, agent }: { agentKey: string; agent?: Agent
     setToolNames(t.tool_names ?? []);
   }
 
-  // submit 依 editingId 走「新增」或「保存修改」;编辑时保留该触发器的启用状态。
   async function submit() {
     const n = onInterval ? Math.max(1, Math.floor(Number(intervalSec) || 0)) : 0;
     if (n === 0 && !onFinding && !onGoalMet && !onTaskTimeout && !onToolCall && !onTaskCreate) {
@@ -1094,7 +1066,7 @@ function AgentTriggersTab({ agentKey, agent }: { agentKey: string; agent?: Agent
         {ui("screen.4718a802ce1b9c")}
       </p>
 
-      {/* 触发后处理策略 */}
+      { }
       <div className="grid gap-3 rounded-md border p-3">
         <Label className="text-muted-foreground text-xs">{ui("screen.9e98fea20c3054")}</Label>
         <div className="flex flex-wrap items-center gap-4">
@@ -1172,13 +1144,13 @@ function AgentTriggersTab({ agentKey, agent }: { agentKey: string; agent?: Agent
         </p>
       </div>
 
-      {/* 新增 / 编辑触发器 */}
+      { }
       <div className="grid gap-3 rounded-md border p-3">
         <Label className="text-muted-foreground text-xs">
           {editingId != null ? ui("screen.71fe26a32891e1", { v0: editingId }) : ui("screen.43c830e6776858")}
         </Label>
 
-        {/* 定时 */}
+        { }
         <div className="grid gap-1.5">
           <label className="flex items-center gap-2 text-sm">
             <Checkbox checked={onInterval} onCheckedChange={(v) => setOnInterval(!!v)} /> {ui("screen.a9123c249da1bf")}
@@ -1210,7 +1182,7 @@ function AgentTriggersTab({ agentKey, agent }: { agentKey: string; agent?: Agent
           )}
         </div>
 
-        {/* finding */}
+        { }
         <div className="grid gap-1.5">
           <label className="flex items-center gap-2 text-sm">
             <Checkbox checked={onFinding} onCheckedChange={(v) => setOnFinding(!!v)} /> {ui("screen.483c0ba80ec811")}
@@ -1226,7 +1198,7 @@ function AgentTriggersTab({ agentKey, agent }: { agentKey: string; agent?: Agent
           )}
         </div>
 
-        {/* 目标达成 */}
+        { }
         <div className="grid gap-1.5">
           <label className="flex items-center gap-2 text-sm">
             <Checkbox checked={onGoalMet} onCheckedChange={(v) => setOnGoalMet(!!v)} /> {ui("screen.cd00f0117d8f01")}
@@ -1242,7 +1214,7 @@ function AgentTriggersTab({ agentKey, agent }: { agentKey: string; agent?: Agent
           )}
         </div>
 
-        {/* 任务超时 */}
+        { }
         <div className="grid gap-1.5">
           <label className="flex items-center gap-2 text-sm">
             <Checkbox checked={onTaskTimeout} onCheckedChange={(v) => setOnTaskTimeout(!!v)} />{" "}
@@ -1259,7 +1231,7 @@ function AgentTriggersTab({ agentKey, agent }: { agentKey: string; agent?: Agent
           )}
         </div>
 
-        {/* 工具调用 */}
+        { }
         <div className="grid gap-1.5">
           <label className="flex items-center gap-2 text-sm">
             <Checkbox checked={onToolCall} onCheckedChange={(v) => setOnToolCall(!!v)} /> {ui("screen.69e74dc7a10877")}
@@ -1305,7 +1277,7 @@ function AgentTriggersTab({ agentKey, agent }: { agentKey: string; agent?: Agent
           )}
         </div>
 
-        {/* 任务创建 */}
+        { }
         <div className="grid gap-1.5">
           <label className="flex items-center gap-2 text-sm">
             <Checkbox checked={onTaskCreate} onCheckedChange={(v) => setOnTaskCreate(!!v)} />{" "}
@@ -1334,7 +1306,7 @@ function AgentTriggersTab({ agentKey, agent }: { agentKey: string; agent?: Agent
         </div>
       </div>
 
-      {/* 已有触发器 */}
+      { }
       <div className="grid gap-2">
         <Label className="text-muted-foreground text-xs">{ui("screen.2c44550bb0cbd3")}</Label>
         {triggers.length === 0 && <span className="text-muted-foreground text-xs">{ui("screen.3eb1a705053ab2")}</span>}

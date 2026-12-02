@@ -9,10 +9,6 @@ import { TableHead } from "@/components/ui/table";
 import type { SortDirection } from "@/lib/sort-preference";
 import { cn } from "@/lib/utils";
 
-// SortableHead is a table header cell that toggles a column's sort on click.
-// It renders a neutral up/down glyph when inactive and a directional arrow when
-// its field is the active sort, mirroring the pattern first used on the tasks
-// table so sortable columns look and behave the same across the app.
 export function SortableHead<Field extends string>({
   field,
   label,

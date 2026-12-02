@@ -21,8 +21,6 @@ export default function SetupPage() {
   const [error, setError] = useState<unknown>("");
   const [loading, setLoading] = useState(false);
   const [checking, setChecking] = useState(true);
-  // 查不到初始化状态时不能默认当成"未初始化"——那样会把初始化表单摆给一个
-  // 其实已经设过密码的实例，用户照着填就会覆盖掉原密码。此时关闭入口。
   const [unavailable, setUnavailable] = useState(false);
 
   useEffect(() => {
@@ -65,7 +63,7 @@ export default function SetupPage() {
 
   return (
     <div className="flex h-dvh">
-      {/* Left panel */}
+      { }
       <div className="hidden flex-col items-center justify-center bg-primary p-12 text-center lg:flex lg:w-1/3">
         <div className="relative flex items-center justify-center">
           <div className="absolute size-80 rounded-full border border-primary-foreground/10" />
@@ -76,7 +74,7 @@ export default function SetupPage() {
         </div>
       </div>
 
-      {/* Right panel */}
+      { }
       <div className="flex w-full items-center justify-center bg-background p-8 lg:w-2/3">
         <div className="w-full max-w-md space-y-10 py-24 lg:py-32">
           <div className="space-y-4 text-center">

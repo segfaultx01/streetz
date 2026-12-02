@@ -57,7 +57,6 @@ function fmtTime(value: string | undefined, ui: UITranslate) {
 function source(row: InterceptApprovalRow, ui: UITranslate) {
   if (row.decision_source) return row.decision_source;
   if (row.rule_id) return "rule";
-  // Persisted legacy prefixes are protocol data, independent of the UI language.
   return row.reason?.startsWith("[模型]") || row.reason?.startsWith("[Model]") ? "model" : "unknown";
 }
 
@@ -67,9 +66,6 @@ function originLabel(row: InterceptApprovalRow, ui: UITranslate) {
   return "—";
 }
 
-// Background task runs carry a pool label such as "work#2 · #2770", while
-// conversation-backed runs carry the agent key (for example "reporter").
-// Present a stable, human-readable agent label in both cases.
 function agentLabel(row: InterceptApprovalRow, ui: UITranslate) {
   const key = (row.conv_agent_key || "").trim().toLowerCase();
   const labels: Record<string, string> = {
@@ -510,7 +506,6 @@ export function ApprovalDetail({
     };
   }, [row.id, row.status, revision, retry, onResolved, liveUI]);
 
-  // Row updates are authoritative until the lazy detail has caught up.
   const current = detail?.status === row.status ? detail : row;
   const audit = detail?.audit;
   let execution = audit ? executionLabels(ui)[audit.execution_status] : ui("screen.7450cc5b16e245");
@@ -757,8 +752,6 @@ export function ApprovalDetail({
   );
 }
 
-// Hidden cells do not occupy table columns. Keep the detail span in sync so
-// expansion cannot create empty columns and leave a gap in the selected row.
 const approvalBreakpoints = ["(min-width: 40rem)", "(min-width: 48rem)", "(min-width: 64rem)", "(min-width: 80rem)"];
 function subscribeColumns(onChange: () => void) {
   const queries = approvalBreakpoints.map((query) => window.matchMedia(query));
@@ -923,8 +916,6 @@ export function ApprovalRecords({ taskId }: { taskId?: string }) {
   const filterID = React.useId();
   const filtered = Boolean(filter.status || filter.decision_source || filter.q || filter.from || filter.to);
 
-  // A task can stay mounted while the user switches between task details.
-  // Reset the cursor so the new scope always starts at its newest records.
   // biome-ignore lint/correctness/useExhaustiveDependencies: taskId intentionally resets pagination when scope changes.
   React.useEffect(() => {
     setPage(1);
@@ -954,14 +945,8 @@ export function ApprovalRecords({ taskId }: { taskId?: string }) {
           .sort((a, b) => a - b)
           .join(",");
       try {
-        // Keep the actionable pending queue fresh on every tick. Only auto-refresh
-        // history on page 1 without a free-text search (or when pending IDs change)
-        // so background polls neither re-run full-text scans nor shift deeper pages.
         const pollHistory = mode !== "poll" || (page === 1 && !filter.q);
         if (pollHistory) {
-          // The approval queue is independent of the current history page and its
-          // filter. Older requests must remain actionable even when newer decisions
-          // fill the page or a filter would hide them.
           const [history, pending] = await Promise.allSettled([fetchHistory(), api.interceptPending(taskId)]);
           if (id !== request.current) return;
           if (history.status === "fulfilled") {
@@ -1034,7 +1019,6 @@ export function ApprovalRecords({ taskId }: { taskId?: string }) {
   };
 
   const changeFilter = (next: InterceptApprovalFilter) => {
-    // An in-flight response for the old filter must not repopulate the table.
     request.current++;
     setFilter(next);
     setSearchText(next.q ?? "");
@@ -1083,17 +1067,13 @@ export function ApprovalRecords({ taskId }: { taskId?: string }) {
     setDeciding(true);
     try {
       await api.interceptDecide(id, decision);
-      // Invalidate a list request started before this decision.
       request.current++;
-      // Optimistically drop the decided item from the independent pending queue
-      // for instant feedback; the re-fetch below reconciles with server truth.
       setRows((prev) =>
         prev.map((row) => (row.id === id ? { ...row, status: decision, decided_at: new Date().toISOString() } : row)),
       );
       setPendingRows((prev) => prev.filter((row) => row.id !== id));
       setRevision((v) => v + 1);
       toast.success(decision === "allowed" ? ui("screen.c90e80972b10bf") : ui("screen.846e5cf371bfdc"));
-      // Re-fetch counts and rows: a decided item may no longer match the filter.
       await latestLoad.current("manual");
     } catch (e) {
       toast.error((e as Error).message);

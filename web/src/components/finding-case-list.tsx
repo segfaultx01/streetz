@@ -462,8 +462,6 @@ export function FindingCaseList({
   );
 }
 
-// Only consolidated findings use this folder surface. Ordinary findings keep
-// the original table rows and controls in each surrounding view.
 export function FindingCaseFolder({
   row,
   selectedIds,

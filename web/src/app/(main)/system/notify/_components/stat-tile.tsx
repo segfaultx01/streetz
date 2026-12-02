@@ -14,7 +14,6 @@ export function StatTile({ label, value, hint, tone }: { label: string; value: s
   );
 }
 
-// formatBacklog 把积压毫秒数渲染成人看得懂的量级。
 export function formatBacklog(ms: number, translate: TFunction): string {
   if (!ms) return "—";
   if (ms < 60_000) return translate("notify.seconds", { count: Math.round(ms / 1000) });

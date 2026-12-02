@@ -66,7 +66,6 @@ function usesStructuredReproduction(report: string) {
   );
 }
 
-// FieldRow is one label/value line in the right-hand status panel.
 function FieldRow({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div className="flex items-start justify-between gap-3 py-2.5">
@@ -157,9 +156,6 @@ function FindingDetailInner() {
     try {
       await api.generateFindingReport(id);
       toast.success(liveUI("screen.111a2943460953"));
-      // The reporter runs asynchronously. Refresh once after it has had a
-      // chance to persist the report, while keeping the button available if
-      // the run is delayed or interrupted.
       window.setTimeout(() => void load(), 2000);
     } catch (e) {
       toast.error(liveUI("screen.e89e7c308d04f7") + (e as Error).message);
@@ -227,7 +223,7 @@ function FindingDetailInner() {
   return (
     <>
       <Tabs value={tab} onValueChange={setTab} className="flex flex-1 flex-col gap-0">
-        {/* Sticky header */}
+        { }
         <header className="sticky top-0 z-10 flex flex-col gap-2 border-b bg-background/95 px-4 py-2.5 backdrop-blur lg:px-6">
           <div className="flex flex-wrap items-center gap-2">
             <SidebarTrigger className="-ml-1" />
@@ -299,12 +295,12 @@ function FindingDetailInner() {
           </TabsList>
         </header>
 
-        {/* Tab content */}
+        { }
         <div className="flex-1 p-4 lg:p-6">
-          {/* 概览：左（摘要 + 证据）/ 右（状态区） */}
+          { }
           <TabsContent value="overview" className="mt-0">
             <div className="grid gap-4 lg:grid-cols-3">
-              {/* 左栏 */}
+              { }
               <div className="flex flex-col gap-4 lg:col-span-2">
                 <Card>
                   <CardHeader>
@@ -383,21 +379,21 @@ function FindingDetailInner() {
                 )}
               </div>
 
-              {/* 右栏：状态区 */}
+              { }
               <div className="flex min-w-0 flex-col gap-4 lg:sticky lg:top-24 lg:self-start">
                 <Card className="h-fit">
                   <CardHeader>
                     <CardTitle className="text-sm">{ui("screen.6320b4a8722a85")}</CardTitle>
                   </CardHeader>
                   <CardContent className="divide-y">
-                    {/* 漏洞 ID */}
+                    { }
                     <FieldRow label={ui("screen.9d915a47a5e62b")}>
                       <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs text-muted-foreground">
                         #{finding.id}
                       </code>
                     </FieldRow>
 
-                    {/* 严重等级 */}
+                    { }
                     <FieldRow label={ui("screen.2e21284b7229e6")}>
                       {finding.inherited ? (
                         <StatusBadge domain="severity" value={finding.severity} dot />
@@ -422,7 +418,7 @@ function FindingDetailInner() {
                       )}
                     </FieldRow>
 
-                    {/* 处理状态 */}
+                    { }
                     <FieldRow label={ui("screen.d5e74de3449e74")}>
                       {finding.inherited ? (
                         <StatusBadge domain="finding" value={finding.status} dot />
@@ -447,7 +443,7 @@ function FindingDetailInner() {
                       )}
                     </FieldRow>
 
-                    {/* 漏洞类型 */}
+                    { }
                     <FieldRow label={ui("screen.5600494fad709b")}>
                       {finding.vulnclass ? (
                         <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs">{finding.vulnclass}</code>
@@ -456,7 +452,7 @@ function FindingDetailInner() {
                       )}
                     </FieldRow>
 
-                    {/* 涉及资产 */}
+                    { }
                     <FieldRow label={ui("screen.9747b6a94b737f")}>
                       {finding.assets && finding.assets.length > 0 ? (
                         <div className="flex flex-wrap justify-end gap-1">
@@ -475,7 +471,7 @@ function FindingDetailInner() {
                       )}
                     </FieldRow>
 
-                    {/* 所属任务 */}
+                    { }
                     <FieldRow label={ui("screen.9f232c4d19886f")}>
                       {finding.task_id ? (
                         <Link
@@ -491,7 +487,7 @@ function FindingDetailInner() {
                       )}
                     </FieldRow>
 
-                    {/* 发现时间 */}
+                    { }
                     <FieldRow label={ui("screen.8e2a2e97e23d2a")}>
                       <span className="tabular-nums">{fmtTime(finding.ts, ui)}</span>
                     </FieldRow>
@@ -611,7 +607,7 @@ function FindingDetailInner() {
             </div>
           </TabsContent>
 
-          {/* 链路图：从任务初始节点回溯到本漏洞节点的攻击链路 */}
+          { }
           <TabsContent value="lineage" className="mt-0">
             <FindingLineageView findingId={finding.id} />
           </TabsContent>
@@ -644,7 +640,6 @@ function FindingDetailInner() {
   );
 }
 
-// useSearchParams must sit under a Suspense boundary for static export.
 export default function FindingDetailPage() {
   return (
     <React.Suspense fallback={null}>

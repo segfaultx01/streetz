@@ -87,7 +87,6 @@ function TrafficList({
             host = url.host;
             path = `${url.pathname}${url.search}${url.hash}`;
           } catch {
-            // Retain non-URL references as plain text.
           }
           const tone =
             ref.status >= 500
@@ -179,7 +178,6 @@ export function CredentialContent({
   try {
     pretty = JSON.stringify(JSON.parse(item.content), null, 2);
   } catch {
-    // Plain-text reports keep their original representation.
   }
   return (
     <div className="flex min-w-0 flex-col gap-2">

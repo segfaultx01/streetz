@@ -35,9 +35,6 @@ function mount() {
     graphs = [],
     errors = [],
     updates = [];
-  // Execute the real component and effect callbacks without a browser/canvas.
-  // G6's initialization and teardown events are deliberately delivered before
-  // its viewport exists and before destroyed becomes true, matching G6 5.1.
   class Graph extends EventEmitter {
     rendered = false;
     destroyed = false;
@@ -98,7 +95,6 @@ function mount() {
   const react = {
     useState: (initial) => [typeof initial === "function" ? initial() : initial, (value) => updates.push(value)],
     useRef: (initial) => {
-      // viewModeRef precedes the canvas container ref in GraphInner.
       const ref = { current: refs.length === 1 ? {} : initial };
       refs.push(ref);
       return ref;
@@ -144,7 +140,6 @@ function mount() {
     graphs,
     errors,
     updates,
-    // resetView is also the actual callback used by the reset/mode buttons.
     resetView: callbacks[2],
     unmount: () => {
       for (const cleanup of cleanups.toReversed()) cleanup();

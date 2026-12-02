@@ -109,7 +109,6 @@ test("settings translation callbacks read the active provider's language after s
     "<span>系统与账号</span>",
   );
   await i18n.changeLanguage("en");
-  // In-flight callbacks do not retain the language from the original render.
   assert.equal(callback("settings.category.system"), "System and account");
   assert.equal(callback("settings.workerTotal", { count: 1 }), "Total: 1 Worker session");
   assert.equal(callback("settings.workerTotal", { count: 3 }), "Total: 3 Worker sessions");
@@ -147,7 +146,6 @@ test("migrated pages reference existing keys and contain no hardcoded Chinese di
     const source = fs.readFileSync(path.join(root, file), "utf8");
     const tree = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
     const visit = (node) => {
-      // Upload manifests are Agent-facing protocol text, outside UI translation.
       if (ts.isFunctionDeclaration(node) && node.name?.text === "appendUploads") return;
       if (ts.isVariableDeclaration(node) && node.name.getText(tree) === "UPLOAD_MARKER") return;
       if (
@@ -222,10 +220,8 @@ test("render translations invalidate caches while lifecycle translations keep a 
   assert.equal(chinese.t("settings.category.system"), "系统与账号");
   await i18n.changeLanguage("en");
   const english = exports.useLiveTranslation();
-  // React Compiler can now invalidate text cached against the render function.
   assert.notEqual(english.t, chinese.t);
   assert.equal(english.t("settings.category.system"), "System and account");
-  // Switching languages does not retrigger effects that populate editable fields.
   assert.equal(english.liveT, chinese.liveT);
   assert.equal(chinese.liveT("settings.category.system"), "System and account");
 });

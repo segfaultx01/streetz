@@ -72,8 +72,6 @@ export function flush() {
     window.localStorage.setItem(STORAGE_KEY, serializeWorkspace(workspace));
   } catch {
     try {
-      // Retry with only drafts and response metadata: evict all history, then
-      // response bodies. Never shrink the request drafts, even if they exceed quota.
       window.localStorage.setItem(STORAGE_KEY, serializeWorkspace(workspace, 0));
     } catch {
       toast.error(formatMessage("工作区保存失败，浏览器存储空间不足或不可用，请备份请求草稿"));

@@ -178,8 +178,6 @@ function AuthenticatedImage({ src, alt, ...props }: React.ImgHTMLAttributes<HTML
   );
 }
 
-// Tailwind-styled element overrides (no typography plugin in this project, so we
-// style each element). `node` is stripped — it's not a valid DOM attribute.
 const components = (ui: UITranslate): Components => ({
   h1: ({ node, ...p }) => <div className="mt-2.5 text-base font-semibold" {...p} />,
   h2: ({ node, ...p }) => <div className="mt-2 text-sm font-semibold" {...p} />,
@@ -205,9 +203,6 @@ const components = (ui: UITranslate): Components => ({
         className="my-2 max-h-[520px] max-w-full rounded-md border object-contain"
         src={resolvedSrc}
         alt={alt || ui("screen.9ed32db8d64833")}
-        // Report screenshots are evidence and must be fetched while the report is
-        // rendered; Edge may replace lazy images with placeholders indefinitely
-        // when the markdown section is outside the initial viewport.
         loading="eager"
         decoding="async"
       />

@@ -89,8 +89,6 @@ export function EgressIpProvider({ children }: { children: React.ReactNode }) {
     [probeForProxy],
   );
 
-  // Refresh from settings first so a proxy saved on the settings page is always
-  // the one used for the navbar probe.
   const probeEgress = React.useCallback(async () => {
     const settings = await api.settings();
     const nextProxy = settings.global_proxy ?? "";

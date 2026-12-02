@@ -43,8 +43,6 @@ import {
 } from "@/lib/api";
 import type { Company } from "@/lib/types";
 
-// API scope value -> translation key suffix. Scope values contain ":", which
-// i18next reads as a namespace separator, so they cannot be used as keys.
 const SCOPES: { value: McpServerScope; key: string }[] = [
   { value: "read", key: "read" },
   { value: "task:create", key: "taskCreate" },
@@ -68,7 +66,6 @@ async function copyText(text: string) {
   try {
     await navigator.clipboard.writeText(text);
   } catch {
-    // navigator.clipboard is unavailable on plain-HTTP LAN origins.
     const ta = document.createElement("textarea");
     ta.value = text;
     ta.style.position = "fixed";
@@ -161,7 +158,6 @@ export function McpServerCard() {
         trusted_proxies: trustedProxies.split("\n"),
       });
       setSettings(next);
-      // Show the canonical form the server stored (trimmed, deduplicated, masked).
       setAllowedIps(next.allowed_ips.join("\n"));
       setTrustedProxies(next.trusted_proxies.join("\n"));
       toast.success(t("settings.mcpServer.allowlistSaved"));

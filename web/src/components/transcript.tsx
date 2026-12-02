@@ -29,10 +29,9 @@ import { api } from "@/lib/api";
 import { formatToolDetail, type ToolDetailPart, toolInputText } from "@/lib/execution-display";
 import type { Activity, InterceptPending } from "@/lib/types";
 
-// ---- per-agent lane color (planner + work#1/#2/#3 …) ---------------------------
 const workerColors = ["bg-sky-600", "bg-violet-600", "bg-teal-600", "bg-pink-600", "bg-orange-600"];
 function workerColor(name: string): string {
-  if (name === "planner") return "bg-amber-600"; // the intent generator, distinct
+  if (name === "planner") return "bg-amber-600";
   if (name === "mainagent") return "bg-primary";
   const m = /#(\d+)/.exec(name);
   const i = m ? (parseInt(m[1], 10) - 1) % workerColors.length : 0;
@@ -42,17 +41,11 @@ function workerColor(name: string): string {
 const chip = (worker: string) =>
   "mt-0.5 shrink-0 rounded px-1 text-[9px] font-medium text-white " + workerColor(worker);
 
-// useInView latches true when the ref'd element first comes within `rootMargin` of
-// the enclosing scroll viewport. Blocks that always show their full body (user
-// bubbles, answers) use it to defer fetching that body until they're about to be
-// seen — so opening a long thread doesn't fire a detail request for every off-
-// screen step. Observes the ScrollArea viewport (falls back to eager load when
-// IntersectionObserver is unavailable, e.g. SSR).
 function useInView(rootMargin = "400px"): [React.RefObject<HTMLDivElement | null>, boolean] {
   const ref = React.useRef<HTMLDivElement | null>(null);
   const [inView, setInView] = React.useState(false);
   React.useEffect(() => {
-    if (inView) return; // latch: once seen, stop observing
+    if (inView) return;
     const el = ref.current;
     if (!el) return;
     if (typeof IntersectionObserver === "undefined") {
@@ -72,9 +65,6 @@ function useInView(rootMargin = "400px"): [React.RefObject<HTMLDivElement | null
   return [ref, inView];
 }
 
-// A tool group pairs a tool_use with its matching tool_result (by tool_use_id);
-// a run of consecutive conversational steps (text/thinking/result) from the same
-// agent is one "message".
 type Group =
   | { type: "user"; key: number; step: Activity; intent?: boolean }
   | { type: "answer"; key: number; step: Activity }
@@ -87,9 +77,9 @@ function groupSteps(steps: Activity[], chat: boolean): Group[] {
   const out: Group[] = [];
   const byToolId = new Map<string, Extract<Group, { type: "tool" }>>();
   for (const s of steps) {
-    if (s.kind === "usage") continue; // live token-usage marker — not a rendered step
+    if (s.kind === "usage") continue;
     if (s.kind === "round") {
-      out.push({ type: "round", key: s.seq, label: s.summary }); // planner round boundary
+      out.push({ type: "round", key: s.seq, label: s.summary });
       continue;
     }
     if (s.kind === "intercept_request") {
@@ -97,13 +87,9 @@ function groupSteps(steps: Activity[], chat: boolean): Group[] {
       continue;
     }
     if (s.kind === "user" || s.kind === "intent") {
-      // human turn OR the LLM-generated intent leading a worker session — both are
-      // right-aligned bubbles; `intent` swaps the avatar to a non-human icon.
       out.push({ type: "user", key: s.seq, step: s, intent: s.kind === "intent" });
       continue;
     }
-    // In a chat (main agent) the assistant's text/result IS the answer — render it
-    // full (markdown), never collapsed. thinking still folds into a compact block.
     if (s.kind === "result" || (chat && s.kind === "text")) {
       out.push({ type: "answer", key: s.seq, step: s });
       continue;
@@ -115,10 +101,9 @@ function groupSteps(steps: Activity[], chat: boolean): Group[] {
       continue;
     }
     if (s.kind === "tool_result") {
-      // bind to its tool_use by id (NOT adjacency — tools can run in parallel)
       const g = s.tool_use_id ? byToolId.get(s.tool_use_id) : undefined;
       if (g && !g.result) g.result = s;
-      else out.push({ type: "tool", key: s.seq, worker: s.worker, result: s }); // orphan result
+      else out.push({ type: "tool", key: s.seq, worker: s.worker, result: s });
       continue;
     }
     const last = out[out.length - 1];
@@ -153,12 +138,8 @@ function ActivityTime({ ts }: { ts: string }) {
   );
 }
 
-// InterceptCard renders an inline intercept_request approval card. The pending_id
-// is extracted from the summary (format: "工具 X 请求审批 (#N)") so buttons are
-// available immediately without waiting for the detail load.
 function InterceptCard({ step, getDetail }: { step: Activity; getDetail: (seq: number) => Promise<string> }) {
   const { t: translate } = useLiveTranslation();
-  // extract pending_id from summary: "工具 Bash 请求审批 (#42)"
   const pendingId = React.useMemo(() => {
     const m = /\(#(\d+)\)/.exec(step.summary);
     return m ? parseInt(m[1], 10) : null;
@@ -177,8 +158,6 @@ function InterceptCard({ step, getDetail }: { step: Activity; getDetail: (seq: n
   const [statusError, setStatusError] = React.useState("");
   const [retry, setRetry] = React.useState(0);
 
-  // Load persisted detail JSON + check the real current status from the backend
-  // so that a page refresh shows the already-decided state instead of re-offering buttons.
   React.useEffect(() => {
     let live = true;
     getDetail(step.seq)
@@ -187,11 +166,9 @@ function InterceptCard({ step, getDetail }: { step: Activity; getDetail: (seq: n
         try {
           setDetail(JSON.parse(raw));
         } catch {
-          /* ignore */
         }
       })
       .catch(() => {
-        /* ignore */
       });
     return () => {
       live = false;
@@ -340,9 +317,6 @@ function InterceptCard({ step, getDetail }: { step: Activity; getDetail: (seq: n
   );
 }
 
-// ToolBlock renders ONE tool call: the command and its result bound into a single
-// row (collapsed shows the command + a status/result preview; expand shows the
-// full input AND output together). Lazy-loads both details on expand.
 function ToolBlock({
   group,
   getDetail,
@@ -360,9 +334,6 @@ function ToolBlock({
   const [parts, setParts] = React.useState<{ kind: "command" | "output"; text: string; failed?: boolean }[] | null>(
     null,
   );
-  // what we last loaded, keyed by the underlying step seqs. When the tool result
-  // arrives after we expanded mid-run (command only), this key changes and the
-  // effect below re-fetches — so the output shows up instead of being cached out.
   const loadedKey = React.useRef<string | null>(null);
   const { use, result } = group;
   const toolName = use?.tool || result?.tool || translate("chatUI.tool");
@@ -377,10 +348,8 @@ function ToolBlock({
   const rawCmd =
     use && use.summary.startsWith(toolName) ? use.summary.slice(toolName.length).trimStart() : (use?.summary ?? "");
   const cmd = toolInputText(toolName, rawCmd);
-  // status only — the full result lives behind the expand (【输出】), not previewed inline
   const statusText = running ? translate("chatUI.executing") : ok ? "✓" : translate("chatUI.executionFailed");
 
-  // key over the seqs we'd load; changes when the result (or command) arrives.
   const detailKey = `${use?.seq ?? ""}:${result?.seq ?? ""}`;
   React.useEffect(() => {
     if (!open || loadedKey.current === detailKey) return;
@@ -424,8 +393,6 @@ function ToolBlock({
       const bounds = viewport.getBoundingClientRect();
       viewport.scrollTop += rect.top + rect.height / 2 - bounds.top - bounds.height / 2;
     };
-    // User bubbles load their full text lazily. Allow their initial layout to
-    // settle, but stop anchoring immediately if the user interacts or after 2s.
     const observer = new ResizeObserver(center);
     observer.observe(el.parentElement ?? el);
     observer.observe(viewport);
@@ -474,8 +441,6 @@ function ToolBlock({
   );
 }
 
-// MessageBlock renders a coalesced agent message (merged streaming text/thinking/
-// result fragments into one block) so the conversation reads as messages, not rows.
 function MessageBlock({
   group,
   getDetail,
@@ -488,8 +453,6 @@ function MessageBlock({
   const { t: translate } = useLiveTranslation();
   const [open, setOpen] = React.useState(false);
   const [parts, setParts] = React.useState<{ kind: string; text: string }[] | null>(null);
-  // like ToolBlock: keyed by the group's step seqs so streamed steps arriving
-  // after an early expand re-fetch instead of being cached out.
   const loadedKey = React.useRef<string | null>(null);
   const speak = group.steps.filter((s) => s.kind !== "thinking");
   const hasThinking = group.steps.some((s) => s.kind === "thinking");
@@ -548,12 +511,6 @@ function MessageBlock({
   );
 }
 
-// UserRow renders a right-aligned chat bubble: either a human turn (the message you
-// sent the main agent) or, in a worker session, the LLM-generated intent that leads
-// it (intent=true) — same bubble, but a target icon instead of the human avatar.
-// summary is a truncated first line, so the full message is pulled from the detail
-// and shown in full (bubble is whitespace-pre-wrap, so long/multi-line text wraps).
-// fmtBytes renders a human file size for attachment chips.
 function fmtBytes(n: number): string {
   if (n >= 1 << 20) return `${(n / (1 << 20)).toFixed(1)} MB`;
   if (n >= 1 << 10) return `${(n / (1 << 10)).toFixed(1)} KB`;
@@ -562,9 +519,6 @@ function fmtBytes(n: number): string {
 
 type MsgAttachment = { name: string; path: string; size: number };
 
-// parseUserBody splits a user turn's body into text + attachments. The backend stores
-// Detail as JSON {text, attachments} when files were uploaded, else plain text — so we
-// parse defensively and fall back to treating the whole body as text.
 function parseUserBody(body: string): { text: string; attachments: MsgAttachment[] } {
   if (body.startsWith("{")) {
     try {
@@ -573,7 +527,6 @@ function parseUserBody(body: string): { text: string; attachments: MsgAttachment
         return { text: typeof p.text === "string" ? p.text : "", attachments: p.attachments };
       }
     } catch {
-      /* plain text that merely starts with "{" */
     }
   }
   return { text: body, attachments: [] };
@@ -590,12 +543,11 @@ function UserRow({
 }) {
   const Icon = intent ? CrosshairIcon : UserIcon;
   const [ref, inView] = useInView();
-  // Optimistic echoes carry their detail inline; persisted rows lazy-load it on scroll.
   const inline = step.detail && step.detail.length > 0 ? step.detail : null;
   const [full, setFull] = React.useState<string | null>(inline);
   React.useEffect(() => {
-    if (inline) return; // already have the body (optimistic echo)
-    if (!inView) return; // fetch the full message only when the bubble nears view
+    if (inline) return;
+    if (!inView) return;
     let live = true;
     getDetail(step.seq)
       .then((d) => {
@@ -641,14 +593,11 @@ function UserRow({
   );
 }
 
-// AnswerBlock renders the agent's FINAL answer (kind="result") in full — never
-// collapsed. The summary is a truncated first line, so the full text is pulled
-// from the detail and shown inline.
 function AnswerBlock({ step, getDetail }: { step: Activity; getDetail: (seq: number) => Promise<string> }) {
   const [ref, inView] = useInView();
   const [full, setFull] = React.useState<string | null>(null);
   React.useEffect(() => {
-    if (!inView) return; // fetch the full answer only when it nears view
+    if (!inView) return;
     let live = true;
     getDetail(step.seq)
       .then((d) => {
@@ -680,10 +629,6 @@ function AnswerBlock({ step, getDetail }: { step: Activity; getDetail: (seq: num
   );
 }
 
-// ExecView renders an agent execution replay (planner / worker / main agent) in
-// the compact, grouped, expand-to-detail format — thinking, tool calls/results,
-// and (for the main agent) the human turns. Worker lane chips show only when the
-// view actually mixes agents.
 function ExecView({
   activity,
   taskId,
@@ -699,8 +644,6 @@ function ExecView({
 }) {
   const { t: translate } = useLiveTranslation();
   const showWorker = new Set(activity.map((a) => a.worker)).size > 1;
-  // default detail fetcher: the task-scoped activity endpoint. The chat page passes
-  // its own (conversation-scoped) fetcher instead.
   const getDetail = React.useCallback(
     (seq: number) => (fetchDetail ? fetchDetail(seq) : api.activityDetail(seq, taskId).then((r) => r.detail ?? "")),
     [fetchDetail, taskId],
@@ -736,9 +679,6 @@ function ExecView({
   );
 }
 
-// Transcript renders a session's activity as a compact grouped execution replay:
-// human turns, thinking, tool calls (command+result paired), and messages — for
-// the main agent (interactive) and worker/planner (read-only) alike.
 export function Transcript({
   activity,
   live,

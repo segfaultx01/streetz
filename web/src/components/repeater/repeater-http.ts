@@ -17,8 +17,6 @@ export function parseHeadersText(text: string): Record<string, string> {
     const name = line.slice(0, separator).trim();
     const value = line.slice(separator + 1).trim();
     if (!name) continue;
-    // The API accepts one value per name. Cookies use semicolon separators;
-    // other duplicate headers preserve the common comma-separated semantics.
     const existingName = Object.keys(result).find((item) => item.toLowerCase() === name.toLowerCase());
     if (!existingName) {
       result[name] = value;
@@ -48,8 +46,6 @@ export function buildRawResponse(response: RepeaterSendResponse): string {
 export function headersFromReqHead(reqHead?: string): string {
   if (!reqHead) return "";
   const lines = reqHead.replace(/\r\n?/g, "\n").split("\n");
-  // Evidence heads normally start with `METHOD path HTTP/x.y`, but tolerate
-  // leading blank lines and CR-only captures from older traffic records.
   let requestLine = -1;
   for (let index = 0; index < lines.length; index += 1) {
     const candidate = lines[index].trim();
@@ -79,7 +75,6 @@ export function setHostHeader(headersText: string, host: string): string {
   return result.join("\n");
 }
 
-// Split only the HTTP separator; preserve all body bytes represented by the text.
 export function splitRequestText(text: string): { headersText: string; body: string } {
   const separator = /\r?\n\r?\n/.exec(text);
   if (!separator) return { headersText: text, body: "" };
@@ -126,8 +121,6 @@ type SplitHttpUrl = {
   rest: string;
 };
 
-// Parse only the scheme+authority via WHATWG URL so the raw request-target
-// (path and query) is never percent-encoded, dot-collapsed, or backslash-rewritten.
 function splitRawHttpUrl(raw: string): SplitHttpUrl | null {
   const trimmed = raw.trim();
   if (!/^https?:\/\//i.test(trimmed)) return null;

@@ -46,7 +46,6 @@ export function mockTaskFileRead(path: string): WorkspaceFile {
   return { path, size: contents[path].length, binary: false, content: contents[path] };
 }
 
-// A small valid, stored ZIP keeps demo downloads useful without a dependency.
 export function mockTaskFileURL(path: string, action: string): string {
   if (action === "preview" || path.endsWith(".png")) return screenshot;
   if (action !== "archive")

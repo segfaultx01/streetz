@@ -69,35 +69,21 @@ import type {
 } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-// resolutionLabel names the LLM a session runs on. The badge shows this alone and
-// keeps the model id in its tooltip. Env-backed configs can arrive without a name,
-// so fall back to the model id rather than rendering an empty badge.
 function resolutionLabel(r: TaskLLMResolution, ui: UITranslate): string {
   return r.name || r.model || ui("screen.3f3bd1799ec1f3");
 }
 
-// fmtBytes renders a human file size for attachment chips (mirrors transcript.tsx).
 function fmtBytes(n: number): string {
   if (n >= 1 << 20) return `${(n / (1 << 20)).toFixed(1)} MB`;
   if (n >= 1 << 10) return `${(n / (1 << 10)).toFixed(1)} KB`;
   return `${n} B`;
 }
 
-// ── Reliability model (see docs/task-session-history-sse-remediation.md) ──────────
-// The task's activity is NO LONGER one unbounded `allActivity` array replayed from
-// SSE since=0. Instead:
-//   • Each UI session (main | plan | intent:<id>) has its own lazily-loaded, reverse-
-//     paginated cache (SessionState below). Opening a session loads only its latest
-//     page; scrolling up pages older history in.
-//   • A single task-level SSE (opened at since=snapshot_cursor from the first history
-//     page) tails ALL agents' new activity; frames are dispatched by session_key.
-//   • History + SSE meet gap-free at snapshot_cursor and are merged by seq (dedup),
-//     so refresh / tab-switch / sleep / reconnect never drop the newest records.
 
-const PAGE = 200; // history page size
-const SYSTEM_SCAN_PAGE = 500; // generic activity pages scanned to recover sparse system audit events
-const MAX_KEEP = 4000; // per-session in-memory cap; older pages re-fetched on scroll-up
-const STREAM_WINDOW_MS = 5000; // "live" = activity seen within this window
+const PAGE = 200;
+const SYSTEM_SCAN_PAGE = 500;
+const MAX_KEEP = 4000;
+const STREAM_WINDOW_MS = 5000;
 const MAX_WORKER_MESSAGE_CHARS = 4000;
 
 function newWorkerMessageRequestID(): string {
@@ -111,18 +97,15 @@ function workerMessageCharCount(value: string): number {
   return Array.from(value).length;
 }
 
-// One session's lazily-loaded, reverse-paginated cache. `lastTs`/`unread` are kept
-// live even for sessions that were never opened, so the list shows liveness + unread
-// without holding their full history.
 type SessionState = {
   items: Activity[];
   loaded: boolean;
   loading: boolean;
   loadingMore: boolean;
-  hasMore: boolean; // older history remains above the loaded window
-  earliestSeq: number; // earliest loaded id — reverse-pagination anchor
+  hasMore: boolean;
+  earliestSeq: number;
   unread: number;
-  lastTs: string; // most-recent activity time (drives live badge; updated even when unloaded)
+  lastTs: string;
   error?: string;
 };
 type SessionStore = Record<string, SessionState>;
@@ -140,19 +123,14 @@ function emptyState(): SessionState {
   };
 }
 
-// sessionKeyOf routes an activity to its stable session key. worker="planner" covers
-// BOTH the Goal Agent's round-0 decomposition and the Planner (single Plan session).
 function sessionKeyOf(a: Activity): string {
   if (a.worker === "system" || a.kind === "llm_switch" || a.kind === "llm_failover") return "system";
-  if (a.worker === "mainagent") return `main:${a.main_seg ?? 0}`; // one key per conversation segment
+  if (a.worker === "mainagent") return `main:${a.main_seg ?? 0}`;
   if (a.worker === "planner") return "plan";
   if (a.intent_id) return `intent:${a.intent_id}`;
   return "unknown";
 }
 
-// mergeBySeq unions two activity lists by seq (dedup) in ascending seq order. Every
-// data source — latest page, older page, SSE compensation, live tail — goes through
-// this, so history responses can never clobber live records received meanwhile.
 function mergeBySeq(current: Activity[], incoming: Activity[]): Activity[] {
   if (!incoming.length) return current;
   const bySeq = new Map<number, Activity>();
@@ -161,31 +139,27 @@ function mergeBySeq(current: Activity[], incoming: Activity[]): Activity[] {
   return [...bySeq.values()].sort((p, q) => p.seq - q.seq);
 }
 
-// statusIcon maps a session status to its icon. Worker terminal states are
-// distinct & color-coded: 完成(绿勾圈) / 取消停止(琥珀斜杠圈) / 出错(红叉圈) /
-// 步数耗尽(紫). running=蓝色转圈, pending(待领取)=灰时钟.
 function statusIcon(status: SessionStatus) {
   switch (status) {
-    case "running": // 执行中
+    case "running":
       return <Loader2Icon className="size-3.5 animate-spin text-blue-500" />;
     case "paused":
       return <PauseIcon className="size-3.5 text-amber-500" />;
-    case "pending": // 待领取(open intent)
+    case "pending":
       return <ClockIcon className="size-3.5 text-muted-foreground" />;
-    case "done": // 完成
+    case "done":
       return <CircleCheckIcon className="size-3.5 text-emerald-500" />;
-    case "stopped": // 取消/停止(被 planner 终止)
+    case "stopped":
       return <CircleSlashIcon className="size-3.5 text-amber-500" />;
-    case "blocked": // 出错
+    case "blocked":
       return <CircleXIcon className="size-3.5 text-red-500" />;
-    case "exhausted": // 步数耗尽(撞 max_turns)
+    case "exhausted":
       return <ZapOffIcon className="size-3.5 text-violet-500" />;
-    case "deleted": // 用户假删除
+    case "deleted":
       return <CircleSlashIcon className="size-3.5 text-muted-foreground" />;
   }
 }
 
-// fmtTokens renders a compact token count (1234 → 1.2k, 2_000_000 → 2M).
 function fmtTokens(n: number): string {
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(n >= 10_000_000 ? 0 : 1)}M`;
   if (n >= 1000) return `${(n / 1000).toFixed(n >= 10000 ? 0 : 1)}k`;
@@ -226,7 +200,6 @@ const TokenMetrics = React.forwardRef<
 });
 TokenMetrics.displayName = "TokenMetrics";
 
-// fmtDuration renders an elapsed milliseconds span compactly (90s → 1m30s).
 function fmtDuration(ms: number): string {
   const s = Math.floor(ms / 1000);
   if (s < 60) return `${s}s`;
@@ -244,13 +217,6 @@ const roleMeta = (ui: UITranslate) =>
     system: { label: ui("screen.dd0bee3359fe82"), icon: HistoryIcon },
   }) as const;
 
-// The main-agent session is the interactive entry point of this tab and has no
-// dedicated backend "sessions" endpoint — it is a fixed UI affordance whose
-// transcript is the main-agent activity stream (worker="mainagent") for the task.
-// A main-agent session is one resettable conversation segment. Segment 0 is the
-// original session; "新建会话" creates further segments (seq 1,2,…) so the agent
-// starts on a clean transcript while the task's graph/assets/goal stay shared. Each
-// segment is a switchable UI session; only the current (highest) one is writable.
 const mainSessionId = (seg: number) => `s-main-${seg}`;
 const mainSessionKey = (seg: number) => `main:${seg}`;
 const mainSessionTitle = (seg: number, ui: UITranslate) => ui("screen.324bc8c62d2b2d", { v0: seg + 1 });
@@ -265,10 +231,6 @@ const MAIN_SESSION = (ui: UITranslate): Session => ({
   seg: 0,
 });
 
-// The planner session is, like the main-agent session, a fixed UI affordance with
-// no dedicated backend "sessions" endpoint — its transcript is every activity step
-// the planner emits (worker === "planner", which also carries the Goal Agent's
-// round-0 decomposition; the planner carries no intent_id since it generates intents).
 const PLANNER_ID = "s-planner";
 const PLANNER_SESSION = (ui: UITranslate): Session => ({
   id: PLANNER_ID,
@@ -279,9 +241,6 @@ const PLANNER_SESSION = (ui: UITranslate): Session => ({
   last_activity: "",
 });
 
-// LLM provider switches are task-level audit events rather than agent output. The
-// history endpoint has no "system" filter, so this fixed session is populated by
-// scanning the generic incremental activity endpoint and then tailed by task SSE.
 const SYSTEM_ID = "s-system";
 const SYSTEM_SESSION = (ui: UITranslate): Session => ({
   id: SYSTEM_ID,
@@ -292,7 +251,6 @@ const SYSTEM_SESSION = (ui: UITranslate): Session => ({
   last_activity: "",
 });
 
-// keyForSession maps a UI Session → its stable store key (main:<seg> | plan | intent:<id>).
 function keyForSession(s: Session): string {
   if (s.role === "mainagent") return `main:${s.seg ?? 0}`;
   if (s.role === "planner") return "plan";
@@ -300,7 +258,6 @@ function keyForSession(s: Session): string {
   return `intent:${s.intent_id}`;
 }
 
-// Map an exploration intent (TaskNode) state → a session status the UI renders.
 function intentStatus(state: string): SessionStatus {
   switch (state) {
     case "done":
@@ -313,17 +270,15 @@ function intentStatus(state: string): SessionStatus {
       return "stopped";
     case "paused":
       return "paused";
-    case "open": // 待领取，区别于执行中
+    case "open":
       return "pending";
-    case "deleted": // 用户假删除
+    case "deleted":
       return "deleted";
-    default: // running
+    default:
       return "running";
   }
 }
 
-// Derive worker sessions from running/open intents — there is no backend
-// sessions endpoint, so intents (≈ worker units) are the closest real source.
 function intentToSession(n: TaskNode): Session {
   const label = (n.payload ?? "").trim();
   const state = intentStatus(n.state);
@@ -375,7 +330,6 @@ function SessionItem({
     s.role === "worker" &&
     !s.inherited &&
     !deleted &&
-    // pending = 待领(open)意图;连同运行中/已暂停都允许删除。
     (s.status === "running" || s.status === "paused" || s.status === "pending");
   return (
     <div
@@ -550,25 +504,18 @@ export function SessionsTab({
     }
     return undefined;
   }, [approvalFocus.state?.source, ui]);
-  // Keep a located archived/older session selectable after leaving focus mode.
   const [locatedSession, setLocatedSession] = React.useState<{ taskId: string; session: Session }>();
   React.useEffect(() => {
     if (focusSession) setLocatedSession({ taskId, session: focusSession });
   }, [taskId, focusSession]);
   const retainedSession = locatedSession?.taskId === taskId ? locatedSession.session : undefined;
   const activeId = focusSession?.id ?? selectedSessionId;
-  // Main-agent conversation segments (newest-first); currentSeg is the writable one.
   const [mainSegs, setMainSegs] = React.useState<{ seq: number; created_at: string }[]>([{ seq: 0, created_at: "" }]);
   const [currentSeg, setCurrentSeg] = React.useState(0);
   const [creatingMain, setCreatingMain] = React.useState(false);
   const [confirmNewMain, setConfirmNewMain] = React.useState(false);
-  // 手机端（<lg）会话列表默认折叠：屏幕高度本就紧张，列表若固定占掉 10~15rem，
-  // 下方的会话记录会被挤到只剩标题与输入框。折叠后记录区拿到几乎全部高度，
-  // 点标题栏可展开选会话，选完自动收起。桌面端不受影响（lg 起始终展开）。
   const [listOpen, setListOpen] = React.useState(false);
-  // Per-session lazily-loaded caches, keyed by session_key (main | plan | intent:<id>).
   const [store, setStore] = React.useState<SessionStore>({});
-  // Worker sessions derived from exploration intents (paged past the old 300 cap).
   const [intents, setIntents] = React.useState<TaskNode[]>([]);
   const [intentAssets, setIntentAssets] = React.useState<IntentAsset[]>([]);
   const [olderIntents, setOlderIntents] = React.useState<TaskNode[]>([]);
@@ -583,12 +530,10 @@ export function SessionsTab({
   const [controllingIntent, setControllingIntent] = React.useState<string | null>(null);
   const [cancelIntent, setCancelIntent] = React.useState<Session | null>(null);
   const [cancelReason, setCancelReason] = React.useState("");
-  // 删除模式:soft=假删除(默认,置 deleted + 记原因,保留数据)| hard=真删除(级联移除独占子孙)。
   const [deleteMode, setDeleteMode] = React.useState<"soft" | "hard">("soft");
   const [workerMessage, setWorkerMessage] = React.useState("");
   const [workerMessageRequestId, setWorkerMessageRequestId] = React.useState("");
   const [workerMessageSending, setWorkerMessageSending] = React.useState(false);
-  // 方式1 文件上传:选好的附件(已落到任务工作目录 uploads/),随下条消息一起发。
   const [attachments, setAttachments] = React.useState<ChatAttachment[]>([]);
   const [uploading, setUploading] = React.useState(false);
   const fileInputRef = React.useRef<HTMLInputElement>(null);
@@ -607,9 +552,6 @@ export function SessionsTab({
     }
   }
 
-  // Start a fresh main-agent session: only the segment counter advances — the task's
-  // graph/assets/goal are untouched, so the agent continues over the same task with a
-  // clean context. The old segment stays as read-only history you can switch back to.
   async function createMainSession() {
     if (creatingMain) return;
     setCreatingMain(true);
@@ -617,7 +559,6 @@ export function SessionsTab({
       const r = await api.newMainSession(taskId);
       setMainSegs((prev) => [{ seq: r.seq, created_at: r.created_at }, ...prev.filter((m) => m.seq !== r.seq)]);
       setCurrentSeg(r.current ?? r.seq);
-      // Seed an empty, loaded state so the new (empty) session renders immediately.
       setStore((prev) => ({ ...prev, [mainSessionKey(r.seq)]: { ...emptyState(), loaded: true } }));
       setActiveId(mainSessionId(r.seq));
       setListOpen(false);
@@ -656,14 +597,12 @@ export function SessionsTab({
           patchIntentState(session.intent_id, "open");
           toast.success(liveUI("screen.a020032fd42e00", { v0: session.intent_id }));
         } else if (mode === "hard") {
-          // 真删除:意图及独占下游已物理移除,从列表剔除该行。
           patchIntentState(session.intent_id);
           const d = res.deleted;
           const extra = d ? liveUI("screen.1b86b7da3e8f8e", { v0: d.intents, v1: d.facts, v2: d.findings }) : "";
           toast.success(liveUI("screen.3c65505beff798", { v0: session.intent_id, v1: extra }));
           setCancelReason("");
         } else {
-          // 假删除:意图置 deleted、记录删除原因,保留节点与产出。
           patchIntentState(session.intent_id, "deleted");
           toast.success(liveUI("screen.89ed55eed69247", { v0: session.intent_id }));
           setCancelReason("");
@@ -678,42 +617,29 @@ export function SessionsTab({
     [controllingIntent, patchIntentState, taskId, liveUI],
   );
 
-  // SSE connection state — surfaced so a dropped realtime link is visible, never
-  // silently shown as "no messages".
   const [sseLive, setSseLive] = React.useState(false);
-  // Whole-task token total (all agents), polled from the backend aggregate.
   const [taskTokens, setTaskTokens] = React.useState<TokenTotal | null>(null);
   const [sessionTokens, setSessionTokens] = React.useState<Record<string, SessionTokenUsage>>({});
   const [llmResolutions, setLLMResolutions] = React.useState<TaskLLMResolutions | null>(null);
 
-  // Refs backing SSE/loading without re-render churn.
-  const snapshotRef = React.useRef(0); // task-level snapshot cursor → SSE since=
+  const snapshotRef = React.useRef(0);
   const esRef = React.useRef<EventSource | null>(null);
-  const activeKeyRef = React.useRef(mainSessionKey(0)); // current session key (for SSE dispatch/unread)
-  const atBottomRef = React.useRef(true); // transcript pinned to bottom?
+  const activeKeyRef = React.useRef(mainSessionKey(0));
+  const atBottomRef = React.useRef(true);
   const llmToastSeqRef = React.useRef<Set<number>>(new Set());
   const chatStatusRequestRef = React.useRef(0);
   const firstIntentsRef = React.useRef<TaskNode[]>([]);
-  // Per-key request token: a stale response for a key is ignored (guards fast
-  // latest/older interleaving). Writes are ALWAYS keyed, so a late response can only
-  // touch its own session cache — never the currently-viewed one (see §7.5).
   const reqTokenRef = React.useRef<Record<string, number>>({});
-  // Keys with a latest-page load in flight — dedups the double trigger where the
-  // first-load effect and the active-session effect both want "main" on mount (the
-  // former also opens the SSE, so it must not be pre-empted).
   const loadingKeysRef = React.useRef<Set<string>>(new Set());
 
-  // ── store helpers ──────────────────────────────────────────────────────────────
   const patchStore = React.useCallback((key: string, fn: (s: SessionState) => SessionState) => {
     setStore((prev) => ({ ...prev, [key]: fn(prev[key] ?? emptyState()) }));
   }, []);
 
-  // Load a session's LATEST page (before=0) on first open. Keyed + request-token
-  // guarded so a switch away can't corrupt the view.
   const loadSession = React.useCallback(
     (key: string) => {
-      if (MOCK) return; // MOCK preloads everything up front
-      if (loadingKeysRef.current.has(key)) return; // already in flight (e.g. main on mount)
+      if (MOCK) return;
+      if (loadingKeysRef.current.has(key)) return;
       loadingKeysRef.current.add(key);
       const token = (reqTokenRef.current[key] ?? 0) + 1;
       reqTokenRef.current[key] = token;
@@ -765,10 +691,10 @@ export function SessionsTab({
       api
         .activityHistory(taskId, key, 0, PAGE)
         .then((r) => {
-          if (reqTokenRef.current[key] !== token) return; // superseded
+          if (reqTokenRef.current[key] !== token) return;
           if (r.snapshotCursor > snapshotRef.current) snapshotRef.current = r.snapshotCursor;
           patchStore(key, (s) => {
-            const items = mergeBySeq(r.items, s.items); // keep any live frames arrived meanwhile
+            const items = mergeBySeq(r.items, s.items);
             return {
               ...s,
               items,
@@ -794,7 +720,6 @@ export function SessionsTab({
     [taskId, patchStore, liveUI],
   );
 
-  // Load one older page (scroll-up) for a session, preserving scroll position.
   const loadEarlier = React.useCallback(
     (key: string, viewport: () => HTMLElement | null) => {
       const st = store[key];
@@ -828,7 +753,6 @@ export function SessionsTab({
     [taskId, store, patchStore],
   );
 
-  // ── task token total (whole task, all agents) ───────────────────────────────────
   React.useEffect(() => {
     let alive = true;
     const load = () =>
@@ -840,7 +764,6 @@ export function SessionsTab({
           setSessionTokens(Object.fromEntries(r.sessions.map((item) => [item.session, item])));
         })
         .catch(() => {
-          // Polling is best-effort; the next interval retries automatically.
         });
     void load();
     const t = setInterval(load, 5000);
@@ -861,8 +784,6 @@ export function SessionsTab({
           if (alive && chatStatusRequestRef.current === request) setMainChatRunning(running);
         })
         .catch(() => {
-          // Keep the last authoritative value. Before the first success, recent
-          // activity remains a conservative fallback.
         });
     };
     void load();
@@ -882,7 +803,6 @@ export function SessionsTab({
           if (alive) setLLMResolutions(value);
         })
         .catch(() => {
-          // Polling is best-effort; the next interval retries automatically.
         });
     void load();
     const timer = setInterval(load, 10_000);
@@ -892,19 +812,12 @@ export function SessionsTab({
     };
   }, [taskId]);
 
-  // Re-render on a timer so "streaming" liveness recomputes as activity goes stale.
   const [, setTick] = React.useState(0);
   React.useEffect(() => {
     const id = setInterval(() => setTick((t) => t + 1), 1500);
     return () => clearInterval(id);
   }, []);
 
-  // ── first load + single task SSE ────────────────────────────────────────────────
-  // On task open: load Main's latest page, take the task-level snapshot cursor from
-  // it, THEN open ONE task SSE at since=snapshot_cursor. History covers id≤cursor and
-  // the SSE covers id>cursor with no gap. The SSE tails ALL agents; frames are routed
-  // by session_key. EventSource auto-reconnects and (via our `id:` lines → Last-Event-
-  // ID) resumes from the DB, so a dropped realtime link self-heals; seq-merge dedups.
   React.useEffect(() => {
     setStore({});
     setIntents([]);
@@ -917,18 +830,15 @@ export function SessionsTab({
     setSessionTokens({});
     setLLMResolutions(null);
     setSseLive(false);
-    if (!hasRequestedSession.current) setActiveId(MAIN_ID); // preserve an explicit session deep link
+    if (!hasRequestedSession.current) setActiveId(MAIN_ID);
     setMainSegs([{ seq: 0, created_at: "" }]);
     setCurrentSeg(0);
     snapshotRef.current = 0;
     llmToastSeqRef.current = new Set();
     reqTokenRef.current = {};
-    // Reserve the initial main key so the active-session effect (which fires for main on
-    // mount) won't double-load it and pre-empt the SSE opened here.
     loadingKeysRef.current = new Set([mainSessionKey(0)]);
     let alive = true;
 
-    // MOCK demo: no SSE backend — pull one activity snapshot and bucket by session.
     if (MOCK) {
       api
         .activity(taskId)
@@ -966,9 +876,6 @@ export function SessionsTab({
     const token = (reqTokenRef.current.mainboot ?? 0) + 1;
     reqTokenRef.current.mainboot = token;
     let bootKey = mainSessionKey(0);
-    // Resolve the main-agent segments first, then load the CURRENT segment's history and
-    // open the SSE from its snapshot cursor. The SSE tails all segments and routes each
-    // frame by session_key (main:<seg>), so switching segments needs no new stream.
     api
       .mainSessions(taskId)
       .then((ms) => {
@@ -998,19 +905,18 @@ export function SessionsTab({
             unread: 0,
           };
         });
-        // Open the single task SSE from the snapshot cursor.
         const es = openSSE(
           `/api/exploration/activity/stream?task=${encodeURIComponent(taskId)}&since=${snapshotRef.current}`,
         );
         esRef.current = es;
         es.onopen = () => setSseLive(true);
-        es.onerror = () => setSseLive(false); // EventSource auto-reconnects; DB compensates the gap
+        es.onerror = () => setSseLive(false);
         es.onmessage = (e) => {
           let a: Activity;
           try {
             a = JSON.parse(e.data) as Activity;
           } catch {
-            return; // ignore malformed frame
+            return;
           }
           if ((a.kind === "llm_switch" || a.kind === "llm_failover") && !llmToastSeqRef.current.has(a.seq)) {
             llmToastSeqRef.current.add(a.seq);
@@ -1028,17 +934,12 @@ export function SessionsTab({
                 if (alive) setLLMResolutions(value);
               })
               .catch(() => {
-                // The periodic resolver poll will retry if this event-triggered refresh fails.
               });
           }
           const k = sessionKeyOf(a);
           setStore((prev) => {
             const cur = prev[k] ?? emptyState();
             const activeK = activeKeyRef.current;
-            // Merge into sessions that are loaded, actively loading, or the current
-            // view (so returning is instant + a frame that lands mid-load isn't lost).
-            // A cold, inactive session also keeps a tiny accounting tail so the
-            // sidebar can add the latest unfinished usage without loading history.
             if (!cur.loaded && !cur.loading && k !== activeK) {
               const accountingItems =
                 a.kind === "usage" || a.kind === "result" ? mergeBySeq(cur.items, [a]).slice(-4) : cur.items;
@@ -1048,8 +949,6 @@ export function SessionsTab({
               };
             }
             let items = mergeBySeq(cur.items, [a]);
-            // Memory bound: trim oldest when over cap (older re-fetched on scroll-up),
-            // but never while the user is reading this session's history (scrolled up).
             let hasMore = cur.hasMore;
             let earliestSeq = cur.earliestSeq;
             const trimmable = k !== activeK || atBottomRef.current;
@@ -1090,7 +989,6 @@ export function SessionsTab({
           if (active) setIntentAssets(assets);
         })
         .catch(() => {
-          // The next poll retries; Worker controls and transcripts remain available.
         });
     void load();
     const timer = setInterval(load, 5000);
@@ -1100,7 +998,6 @@ export function SessionsTab({
     };
   }, [taskId]);
 
-  // ── worker (intent) session list — paged, poll first page lightly ───────────────
   React.useEffect(() => {
     let active = true;
     firstIntentsRef.current = [];
@@ -1130,7 +1027,6 @@ export function SessionsTab({
           setFirstIntentsHasMore(r.hasMore);
         })
         .catch(() => {
-          // Polling is best-effort; the next interval retries automatically.
         });
     void load();
     const t = setInterval(load, 5000);
@@ -1157,16 +1053,14 @@ export function SessionsTab({
         setHasLoadedOlderIntentsPage(true);
       })
       .catch(() => {
-        // A later manual retry can fetch this page again.
       })
       .finally(() => setLoadingOlderIntents(false));
   }, [taskId, intents, olderIntents, loadingOlderIntents]);
 
-  // Combined, de-duplicated worker list (newest first page + older loaded pages).
   const allIntents = React.useMemo(() => {
     const byId = new Map<string, TaskNode>();
     for (const n of olderIntents) byId.set(n.id, n);
-    for (const n of intents) byId.set(n.id, n); // fresh poll wins over older snapshot
+    for (const n of intents) byId.set(n.id, n);
     return [...byId.values()].sort((a, b) => Number(b.id) - Number(a.id));
   }, [intents, olderIntents]);
   const intentAssetsByID = React.useMemo(() => {
@@ -1183,14 +1077,11 @@ export function SessionsTab({
   const workerSessions = React.useMemo(() => allIntents.map(intentToSession), [allIntents]);
   const intentsHasMore = hasLoadedOlderIntentsPage ? olderIntentsHasMore : firstIntentsHasMore;
 
-  // For each worker session (intent), derive the display title from the intent
-  // payload summary. Also store the full TaskNode for the hover-JSON tooltip.
   const sessionMeta = React.useMemo(() => {
     const map = new Map<string, { title: string; json: unknown; deleted: boolean; deleteReason: string }>();
     for (const node of allIntents) {
       let title = `Intent ${node.id}`;
       let parsedPayload: unknown = node.payload;
-      // 假删除:意图 state='deleted',删除原因在独立字段 delete_reason 上。
       const deleted = node.state === "deleted";
       const deleteReason = node.delete_reason ?? "";
       if (node.payload) {
@@ -1208,15 +1099,12 @@ export function SessionsTab({
     return map;
   }, [allIntents]);
 
-  // Returns true if any pending intercept belongs to this session.
-  // Worker agent_name format: "work#N · #intentID". Main/planner match by role key.
   const hasPendingForSession = React.useCallback(
     (s: Session): boolean => {
       if (s.inherited) return false;
       if (!pendingAgentNames.length) return false;
       if (s.role === "mainagent") return pendingAgentNames.includes("mainagent");
       if (s.role === "planner") return pendingAgentNames.includes("planner");
-      // Worker: extract intent ID from "work#N · #<intentID>"
       return pendingAgentNames.some((agentName) => {
         const m = agentName.match(/·\s*#(\d+)$/);
         return m ? m[1] === s.intent_id : false;
@@ -1225,7 +1113,6 @@ export function SessionsTab({
     [pendingAgentNames],
   );
 
-  // Liveness from each session's last-seen activity time (kept fresh by the 1.5s tick).
   const recentLive = React.useCallback(
     (key: string) => {
       const ts = store[key]?.lastTs;
@@ -1238,14 +1125,8 @@ export function SessionsTab({
   const currentMainKey = mainSessionKey(currentSeg);
   const plannerLive = recentLive("plan");
 
-  // Which main segment is streaming RIGHT NOW. A main turn is serialized per task, so at
-  // most one segment is live. Gate on the real running flag (sending / mainChatRunning)
-  // rather than "recent activity", and drop it the moment the turn's terminal record
-  // (kind='result', or an error) lands — otherwise the badge lingers for STREAM_WINDOW_MS
-  // after the agent already finished. null = nothing running.
   const liveMainSeg = React.useMemo<number | null>(() => {
     if (!(sending || mainChatRunning)) return null;
-    // the streaming segment is the one with the freshest activity (incl. the just-sent turn)
     let seg = currentSeg;
     let bestTs = -1;
     for (const m of mainSegs) {
@@ -1262,8 +1143,6 @@ export function SessionsTab({
     return seg;
   }, [sending, mainChatRunning, mainSegs, store, currentSeg]);
 
-  // Every main-agent segment is an independent, interactive session (like the top-level
-  // chat conversations) — you can talk in any of them, newest-first.
   const mainSessions = React.useMemo<Session[]>(
     () =>
       mainSegs.map((m) => ({
@@ -1310,25 +1189,17 @@ export function SessionsTab({
   const isSystem = active.role === "system";
   const activeKey = keyForSession(active);
   const activeState = store[activeKey];
-  // A main turn is serialized per task (chat lock), so "busy" is task-wide: while any
-  // main segment is mid-turn the active composer is disabled. Clear it the moment the
-  // active session's terminal record (kind='result', or an error) lands, so the input
-  // re-enables immediately instead of waiting for the next chat-status poll.
   const activeItems = activeState?.items ?? [];
   const activeLast = activeItems[activeItems.length - 1];
   const activeSettled =
     !!activeLast && (activeLast.kind === "result" || (activeLast.kind === "text" && activeLast.is_error));
   const mainBusy = isMain && (sending || (!activeSettled && (mainChatRunning ?? recentLive(activeKey))));
-  // 折叠态（手机端）标题栏要替代整张列表：显示当前会话名 + 其它会话的未读合计，
-  // 否则收起后既不知道自己在看哪个会话，也看不到别处有新消息。
   const activeDisplayTitle = (active.role === "worker" ? sessionMeta.get(active.id)?.title : "") || active.title;
   const hiddenUnread = React.useMemo(
     () => Object.entries(store).reduce((sum, [key, s]) => (key === activeKey ? sum : sum + s.unread), 0),
     [store, activeKey],
   );
 
-  // Keep the SSE dispatcher's notion of the active session current, and lazily load
-  // + clear unread whenever the active session changes.
   // biome-ignore lint/correctness/useExhaustiveDependencies: cache updates must not reactivate the current session.
   React.useEffect(() => {
     activeKeyRef.current = activeKey;
@@ -1366,25 +1237,16 @@ export function SessionsTab({
     if (approvalFocus.state) atBottomRef.current = false;
   }, [approvalFocus.state]);
 
-  // Main agent is the human↔orchestrator CONSOLE: only the conversation (user msgs +
-  // the main agent's own replies/steps). Planner session shows planner steps; a
-  // worker session shows only its intent's activity, led by the intent objective.
   const activity = React.useMemo(() => {
     const items = activeState?.items ?? [];
-    // The main-agent console renders purely from server data: the human turn is
-    // persisted+broadcast by the backend BEFORE it returns, so it arrives over the
-    // same SSE stream (worker="mainagent") as every agent step — no client-side
-    // optimistic echo, hence no fabricated seq that could collide with real DB ids.
     if (isMain) return items;
     if (isPlanner || isSystem) return items;
-    // Worker session: the intent leads the transcript as a right-aligned "user"-style
-    // message (the task handed to this worker), followed by its execution steps.
     const intentTitle = sessionMeta.get(active.id)?.title ?? active.title;
     const intentMsg: Activity = {
-      seq: -1, // sorts/leads before any real step (real seq ≥ 0)
-      worker: items[0]?.worker ?? active.id, // reuse the lane so no worker chips appear
+      seq: -1,
+      worker: items[0]?.worker ?? active.id,
       ts: active.last_activity || "",
-      kind: "intent", // LLM-generated objective — rendered as a distinct (non-human) bubble
+      kind: "intent",
       summary: intentTitle,
       source_task_id: active.source_task_id,
       inherited: active.inherited,
@@ -1403,7 +1265,6 @@ export function SessionsTab({
     sessionMeta,
   ]);
 
-  // seq of this session's most-recent TodoWrite call — for the Todo popover.
   const latestTodoSeq = React.useMemo(() => {
     for (let i = activity.length - 1; i >= 0; i--) {
       const a = activity[i];
@@ -1412,9 +1273,6 @@ export function SessionsTab({
     return null;
   }, [activity]);
 
-  // Persisted result totals come from the backend's full activity history. Only
-  // the latest unfinished usage frame is added client-side, so partial history
-  // pages cannot undercount completed runs or double-count the active one.
   const tokenForSession = React.useCallback(
     (key: string): TokenTotal => {
       const saved = sessionTokens[key];
@@ -1453,8 +1311,6 @@ export function SessionsTab({
       0,
   };
 
-  // Run duration = span from this session's first step to its last (for a live
-  // session, "now" so it ticks up — the 1.5s setTick above re-renders it).
   const runDuration = React.useMemo(() => {
     let min = Infinity,
       max = 0;
@@ -1469,7 +1325,6 @@ export function SessionsTab({
     return Math.max(0, end - min);
   }, [activity, active.live]);
 
-  // ---- transcript auto-scroll (open → bottom; stick to bottom unless scrolled up) ----
   const contentRef = React.useRef<HTMLDivElement | null>(null);
   const viewport = React.useCallback(
     () => (contentRef.current?.closest('[data-slot="scroll-area-viewport"]') as HTMLElement | null) ?? null,
@@ -1482,12 +1337,11 @@ export function SessionsTab({
     const onScroll = () => {
       if (approvalFocus.state && !focusHistory.ready) return;
       atBottomRef.current = vp.scrollTop + vp.clientHeight >= vp.scrollHeight - 60;
-      if (vp.scrollTop <= 80) loadEarlier(activeKeyRef.current, viewport); // near top → older page
+      if (vp.scrollTop <= 80) loadEarlier(activeKeyRef.current, viewport);
     };
     vp.addEventListener("scroll", onScroll, { passive: true });
     return () => vp.removeEventListener("scroll", onScroll);
   }, [viewport, activeId, loadEarlier, approvalFocus.state, focusHistory.ready]);
-  // open/switch a session → jump to the latest (bottom)
   // biome-ignore lint/correctness/useExhaustiveDependencies: activeId intentionally scrolls a newly selected session.
   React.useLayoutEffect(() => {
     const vp = viewport();
@@ -1496,21 +1350,12 @@ export function SessionsTab({
       atBottomRef.current = true;
     }
   }, [activeId, viewport, approvalFocus.state]);
-  // new activity → stick to bottom only if the user is already pinned there
   // biome-ignore lint/correctness/useExhaustiveDependencies: activity growth intentionally drives live-edge scrolling.
   React.useLayoutEffect(() => {
     if (approvalFocus.state || !atBottomRef.current) return;
     const vp = viewport();
     if (vp) vp.scrollTop = vp.scrollHeight;
   }, [activity, viewport, approvalFocus.state]);
-  // Lazy detail loads (AnswerBlock / ToolBlock / Markdown) grow the content AFTER the
-  // activity array settles, WITHOUT changing its reference — so the layout effects
-  // above never re-fire and a freshly opened session would leave its last message
-  // scrolled partly off-screen (the final answer expands from a one-line summary to
-  // full markdown below the fold). A ResizeObserver re-pins to the bottom on any
-  // height change while the user is still at the bottom, so opening the main agent
-  // lands on the last message fully shown. contentRef's div is always mounted, so the
-  // observer catches the transcript mounting + each detail expanding.
   // biome-ignore lint/correctness/useExhaustiveDependencies: activeId intentionally rebinds the observer to the new session's content.
   React.useEffect(() => {
     const el = contentRef.current;
@@ -1535,10 +1380,6 @@ export function SessionsTab({
     const atts = attachments;
     if (side.handleCommand(text, () => setInput(""))) return;
     if ((!text && atts.length === 0) || sending || mainBusy) return;
-    // No optimistic echo: the backend persists+broadcasts the human turn before it
-    // returns, so it streams back over SSE (worker="mainagent") with its real DB
-    // seq — the transcript renders it from server data like every other step. Clear
-    // the composer eagerly for responsiveness; restore it if the send fails.
     setInput("");
     setAttachments([]);
     setSending(true);
@@ -1550,7 +1391,7 @@ export function SessionsTab({
         setMainChatRunning(mode === "llm");
       })
       .catch((e) => {
-        setInput(text); // restore so the user doesn't lose their text / attachments
+        setInput(text);
         setAttachments(atts);
         toast.error(ui("screen.21e2615f9d508d", { v0: (e as Error).message || ui("screen.9ba4b48c2d1830") }));
       })
@@ -1572,8 +1413,6 @@ export function SessionsTab({
     api
       .sendWorkerMessage(taskId, intentId, message, requestId)
       .then((result) => {
-        // The server records the user turn and streams the run over SSE, so there is
-        // no optimistic insert: the message and the continuation arrive live.
         patchIntentState(intentId, result.state);
         setWorkerMessage("");
         setWorkerMessageRequestId("");
@@ -1586,9 +1425,7 @@ export function SessionsTab({
   }
 
   const mainLoaded = !!store[currentMainKey]?.loaded;
-  // 发送键位由系统设置决定（localStorage），默认 Enter 发送。
   const sendMode = useChatSendMode();
-  // What the transcript pane should show for the active session.
   const showLoader = !activeState || (activeState.loading && !activeState.loaded);
   const resolutionForSession = (session: Session): TaskLLMResolution | undefined => {
     if (!llmResolutions || session.inherited || session.role === "system") return undefined;
@@ -1602,9 +1439,7 @@ export function SessionsTab({
 
   return (
     <TooltipProvider delayDuration={300}>
-      {/* 高度预留：页面头部（标题行 + 目标 + Tabs ≈ 7.5rem）+ 内容内边距。手机端 p-4、
-        桌面端 lg:p-6，且桌面还要留出滚动余量，所以两档分别预留 10rem / 13rem —— 手机端
-        沿用 13rem 会白白吃掉 3rem 的记录高度。 */}
+      { }
       <div
         className={cn(
           "grid h-[calc(100svh-10rem)] min-h-0 grid-cols-1 gap-4",
@@ -1612,7 +1447,7 @@ export function SessionsTab({
           "lg:h-[calc(100svh-13rem)] lg:grid-cols-[18rem_1fr] lg:grid-rows-[minmax(0,1fr)]",
         )}
       >
-        {/* Left: session list */}
+        { }
         <div className="flex min-h-0 flex-col overflow-hidden rounded-lg border bg-card">
           <div className="border-b px-3 py-2">
             <div className="flex items-center justify-between gap-2">
@@ -1734,7 +1569,7 @@ export function SessionsTab({
                           onClick={() => {
                             approvalFocus.close();
                             setActiveId(s.id);
-                            setListOpen(false); // 手机端选完即收起，把高度还给会话记录
+                            setListOpen(false);
                             setWorkerMessage("");
                             setWorkerMessageRequestId("");
                           }}
@@ -1771,7 +1606,7 @@ export function SessionsTab({
           </ScrollArea>
         </div>
 
-        {/* Right: transcript */}
+        { }
         <SideQuestionWorkspace
           side={side}
           label={active.role === "worker" ? `Worker #${active.intent_id} · ${activeDisplayTitle}` : activeDisplayTitle}
@@ -1784,8 +1619,6 @@ export function SessionsTab({
               {(() => {
                 const isWorker = active.role === "worker";
                 const meta = isWorker ? sessionMeta.get(active.id) : undefined;
-                // Worker: the intent moved into the transcript as a message, so the
-                // header shows a stable generic label (intent JSON stays on hover).
                 const title = isWorker ? ui("screen.f98b08db226e8c") : active.title;
                 const titleEl = <span className="min-w-0 truncate text-sm font-medium">{title}</span>;
                 return meta?.json ? (
@@ -1847,7 +1680,7 @@ export function SessionsTab({
               <div className="ml-auto flex min-w-0 max-w-full items-center justify-end gap-x-3 gap-y-1 text-xs text-muted-foreground max-sm:w-full max-sm:flex-wrap">
                 {tokenTotal.any && (
                   <Tooltip>
-                    {/* 手机端用短标签（入/缓/出）：长标签会把这一行撑成两行，进一步压缩记录区。 */}
+                    { }
                     <TooltipTrigger asChild>
                       <span className="inline-flex min-w-0 items-center">
                         <TokenMetrics
@@ -1913,10 +1746,7 @@ export function SessionsTab({
               }}
               history={focusHistory}
             />
-            {/* Force Radix's internal viewport wrapper (display:table, sizes to content)
-            to block so wide/unbreakable steps (long commands, code, URLs) can't blow
-            out the width and defeat the truncation below — the transcript wraps to
-            the panel instead of overflowing horizontally. */}
+            { }
             <ScrollArea type="auto" className="min-h-0 min-w-0 flex-1 [&_[data-slot=scroll-area-viewport]>div]:block!">
               <div className="min-w-0 max-w-full p-4" ref={contentRef}>
                 {activeState?.loadingMore && (

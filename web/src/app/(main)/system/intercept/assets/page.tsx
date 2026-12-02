@@ -19,7 +19,6 @@ import { type UITranslate, useUITranslation } from "@/i18n/use-ui-translation";
 import { api } from "@/lib/api";
 import type { AssetInterceptKind, AssetInterceptRule } from "@/lib/types";
 
-// ---- kind 元信息 ----
 
 const KIND_OPTIONS = (
   ui: UITranslate,
@@ -102,7 +101,6 @@ function Field({ label, hint, children }: { label: string; hint?: string; childr
   );
 }
 
-// ---- form state ----
 
 type RuleForm = {
   enabled: boolean;
@@ -113,7 +111,6 @@ type RuleForm = {
 
 const defaultForm = (): RuleForm => ({ enabled: true, kind: "fuzzy_domain", pattern: "", note: "" });
 
-// 前端轻校验（与后端一致：仅 exact_ip / cidr 做格式校验，其余交后端）。
 function frontValidate(form: RuleForm, ui: UITranslate): string | null {
   const p = form.pattern.trim();
   if (!p) return ui("screen.97d507c72efaa8");
@@ -123,7 +120,6 @@ function frontValidate(form: RuleForm, ui: UITranslate): string | null {
   return null;
 }
 
-// ---- page ----
 
 export default function AssetInterceptPage() {
   const { ui, liveUI } = useUITranslation();
@@ -214,7 +210,7 @@ export default function AssetInterceptPage() {
 
   return (
     <div className="flex flex-1 flex-col gap-5 p-6">
-      {/* header */}
+      { }
       <div className="flex items-center gap-2.5">
         <BanIcon className="h-5 w-5 shrink-0" />
         <div>
@@ -302,7 +298,7 @@ export default function AssetInterceptPage() {
         </CardContent>
       </Card>
 
-      {/* editor sheet */}
+      { }
       <Sheet open={open} onOpenChange={setOpen}>
         <SheetContent side="right" className="flex flex-col gap-0 p-0 sm:max-w-md">
           <SheetHeader className="border-b px-6 py-4">

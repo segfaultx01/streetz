@@ -86,7 +86,6 @@ function hasSubItems(item: NavMainItem): item is NavMainParentItem {
 
 export function NavMain({ items }: NavMainProps) {
   const rawPath = usePathname();
-  // 路由段含中文，pathname 可能是百分号编码，解码后再与导航 url 比较，保证高亮命中。
   const path = (() => {
     try {
       return decodeURIComponent(rawPath);
@@ -161,8 +160,6 @@ function NavItem({ item, isItemActive, isSubItemActive, isSubmenuOpen }: NavItem
   );
 }
 
-// InterceptPendingBadge polls /api/intercept/pending/summary every 5 s (while
-// visible) and shows an amber count badge when there are unresolved requests.
 function InterceptPendingBadge() {
   const [count, setCount] = React.useState(0);
   React.useEffect(() => {
@@ -175,7 +172,6 @@ function InterceptPendingBadge() {
         const summary = await api.interceptPendingSummary();
         if (live) setCount(summary.count);
       } catch {
-        /* ignore */
       } finally {
         inFlight = false;
       }

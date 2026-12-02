@@ -1,7 +1,5 @@
 import type { TFunction } from "i18next";
 
-// Recognize existing server-owned schedule messages, including stored history.
-// Unknown details and user content are preserved verbatim.
 const messages: Record<string, string> = {
   "演示模式不会执行计划任务，请在实际部署中运行": "schedule.runtime.demoNoExecution",
   计划编号无效: "schedule.runtime.invalidId",
@@ -42,7 +40,6 @@ export function scheduleRuntimeText(value: string, translate: TFunction): string
     const match = pattern.exec(value);
     if (match) return translate(message, { id: match[1] });
   }
-  // Scheduler summaries join several task failures with semicolons.
   if (value.includes("; ") && value.startsWith("任务 #"))
     return value
       .split("; ")

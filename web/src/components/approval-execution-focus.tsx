@@ -8,7 +8,6 @@ import { useLiveTranslation } from "@/i18n/use-live-translation";
 import { api } from "@/lib/api";
 import type { Activity, InterceptExecution } from "@/lib/types";
 
-// Resolve one exact persisted call, independently of transcript pagination.
 export function useApprovalFocus({ taskId, conversationId }: { taskId?: string; conversationId?: number }) {
   const [state, setState] = React.useState<{
     id: number;
@@ -59,8 +58,6 @@ export function useApprovalFocus({ taskId, conversationId }: { taskId?: string; 
 
 type HistoryPage = { items: Activity[]; hasMore: boolean };
 
-// Fill the existing transcript continuously back to the call, preserving all
-// intervening messages. Never splice an isolated call into a paginated history.
 export function useApprovalHistory(
   source: InterceptExecution | undefined,
   loaded: boolean,

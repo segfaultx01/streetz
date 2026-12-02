@@ -373,15 +373,12 @@ export function AssetsTab({ taskId }: { taskId: string }) {
     setLoaded(false);
   }, []);
 
-  // Switching type tabs resets the search (DSL fields differ per type; matches
-  // the global asset view).
   // biome-ignore lint/correctness/useExhaustiveDependencies: tab changes intentionally reset tab-local controls.
   React.useEffect(() => {
     setQuery("");
     setDslError("");
   }, [tab]);
 
-  // Query / tab / page-size changes restart server pagination.
   // biome-ignore lint/correctness/useExhaustiveDependencies: these controls intentionally reset server pagination.
   React.useEffect(() => setPage(0), [tab, size, query]);
 
@@ -393,8 +390,6 @@ export function AssetsTab({ taskId }: { taskId: string }) {
     const load = async () => {
       setLoading(true);
       try {
-        // The search always stays within this task's assets: taskAssets and
-        // searchTaskAssets both pin task_id server-side.
         const [current, nextCounts] = await Promise.all([
           dsl
             ? api.searchTaskAssets(taskId, dsl, tab, size, page * size)
@@ -423,7 +418,6 @@ export function AssetsTab({ taskId }: { taskId: string }) {
         }
       }
     };
-    // Debounce DSL keystrokes; plain (re)loads and polling run immediately.
     const debounce = setTimeout(() => void load(), dsl ? 400 : 0);
     const timer = setInterval(() => void load(), 10_000);
     return () => {

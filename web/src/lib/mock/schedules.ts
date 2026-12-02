@@ -1,6 +1,5 @@
 import type { TaskSchedule } from "../types";
 
-// Preview CRUD only: no timer, task execution or external side effects.
 export function createMockSchedules() {
   let nextID = 1;
   let nextHistoryID = 1;

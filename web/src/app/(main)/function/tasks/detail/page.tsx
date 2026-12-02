@@ -92,12 +92,7 @@ function TaskLLMControl({ task, profiles, onUpdated }: { task: Task; profiles: L
 
   const chain = taskProfileIDs(task);
   const exhausted = task.llm_failover_state === "chain_exhausted";
-  // 任何状态都可以改链,终态也不例外:任务结束后主 Agent 对话仍走这条链,
-  // 链上模型出问题时必须能换掉,否则已完成任务就没法继续交互。
   const terminal = ["done", "failed", "timeout"].includes(task.status);
-  // A null active profile on an exhausted, non-empty chain is a persisted end
-  // cursor. Keep the status display honest; choosing the first profile is only
-  // the editor's reset draft and does not mean it is currently active.
   let activeID = chain[0] ?? "";
   if (exhausted) activeID = "";
   if (task.active_llm_profile_id) activeID = String(task.active_llm_profile_id);
@@ -341,7 +336,6 @@ function TaskDetailInner() {
           setPendingAgentNames(summary.agent_names);
         })
         .catch(() => {
-          // Polling is best-effort; the next interval retries automatically.
         })
         .finally(() => {
           inFlight = false;
@@ -380,7 +374,6 @@ function TaskDetailInner() {
         setPaused(at?.paused ?? base.paused ?? false);
       })
       .catch(() => {
-        // Keep the last rendered task state during a transient poll failure.
       })
       .finally(() => {
         if (taskLoadInFlight.current === id) {
@@ -481,7 +474,7 @@ function TaskDetailInner() {
       }}
       className="flex flex-1 flex-col gap-0"
     >
-      {/* Top fixed area */}
+      { }
       <header className="sticky top-0 z-10 flex flex-col gap-2 border-b bg-background/95 px-4 py-2.5 backdrop-blur lg:px-6">
         <div className="flex items-center gap-2">
           <SidebarTrigger className="-ml-1" />
@@ -595,7 +588,7 @@ function TaskDetailInner() {
             {task.remark}
           </p>
         ) : null}
-        {/* Tabs */}
+        { }
         <div className="no-scrollbar min-w-0 overflow-x-auto">
           <TabsList variant="default" className="min-w-max">
             {TABS(ui).map((t) => (
@@ -612,7 +605,7 @@ function TaskDetailInner() {
         </div>
       </header>
 
-      {/* Tab content */}
+      { }
       <div className="flex-1 p-4 lg:p-6">
         <TabsContent value="sessions" className="mt-0">
           <SessionsTab
@@ -663,7 +656,6 @@ function TaskDetailInner() {
   );
 }
 
-// useSearchParams must sit under a Suspense boundary for static export.
 export default function TaskDetailPage() {
   return (
     <React.Suspense fallback={null}>

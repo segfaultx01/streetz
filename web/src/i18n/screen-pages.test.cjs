@@ -51,8 +51,6 @@ function load(inputFile) {
               ? {
                   ...React,
                   useState(initial) {
-                    // Supply the post-fetch state only to this component. Child
-                    // components and React's actual rendering remain unchanged.
                     const snapshot = stateSnapshots.get(file);
                     const index = snapshot ? snapshot.next++ : -1;
                     return React.useState(snapshot?.values.has(index) ? snapshot.values.get(index) : initial);
@@ -85,8 +83,6 @@ function visible(html) {
     .replace(/<[^>]+>/g, " ")
     .replace(/\s+/g, " ");
 }
-// These checks execute real components in Node. Navigation and styles are
-// replaced. They validate rendering, not browser clicks or post-fetch behavior.
 test("all main pages render English fixed labels and switch back", async () => {
   const main = base + "/src/app/(main)";
   const files = fs.readdirSync(main, { recursive: true }).filter((f) => f.endsWith("page.tsx"));
@@ -209,7 +205,6 @@ test("approval suggestions translate their buttons and keep the original submitt
     setDraft: noop,
     ask: (question) => sent.push(question),
   });
-  // Render the same side panel without relying on browser panel measurements.
   workspace.SideQuestionWorkspace = (props) => React.createElement(saved[1], { ...props, mode: "floating" });
   buttons.Button = (props) => {
     if (typeof props.children === "string" && props.onClick) handlers.set(props.children, props.onClick);
@@ -346,8 +341,6 @@ test("Repeater renders persisted drafts with translated default group and preser
   const workspace = defaultWorkspace();
   workspace.tabs[0].rawRequest = "GET / HTTP/1.1\nHost: example.test\n\n";
   useRepeaterStore.setState({ workspace });
-  // Supply the saved browser snapshot for this server render. Zustand normally
-  // returns its empty pre-hydration snapshot on the server.
   storeModule.useRepeaterStore = Object.assign(
     (selector) => (selector ? selector(useRepeaterStore.getState()) : useRepeaterStore.getState()),
     useRepeaterStore,

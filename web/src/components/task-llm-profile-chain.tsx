@@ -65,8 +65,6 @@ export function TaskLLMProfileChain({
   const profilesUnavailable = chatProfiles.length === 0;
   const currentProfileID = activeProfileId && value.includes(activeProfileId) ? activeProfileId : value[0];
   const currentIndex = value.indexOf(currentProfileID);
-  // api_key_hint is display-only and is empty for valid keys shorter than four
-  // characters. The task API remains authoritative for profile validation.
 
   const profileLabel = React.useCallback(
     (id: string) => {

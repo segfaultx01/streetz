@@ -5,8 +5,6 @@ const test = require("node:test");
 const vm = require("node:vm");
 const ts = require("typescript");
 
-// Exercise the real API methods with fixture HTTP responses, without a running
-// backend or Next.js. Only the optional demo transport is replaced.
 const compiled = ts.transpileModule(fs.readFileSync(path.join(__dirname, "api.ts"), "utf8"), {
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
 }).outputText;

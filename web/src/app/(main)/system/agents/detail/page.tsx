@@ -10,9 +10,6 @@ import { ArrowLeftIcon } from "lucide-react";
 import { AgentEditor } from "@/components/agent-editor";
 import { Button } from "@/components/ui/button";
 
-// Deep-link editor page for one agent. The primary flow is the drawer on
-// /system/agents; this page reuses the same AgentEditor component full-width so a
-// direct URL (or an external link) still opens the editor.
 function AgentDetailInner() {
   const searchParams = useSearchParams();
   const key = searchParams.get("key") ?? "";
@@ -37,7 +34,6 @@ function AgentDetailInner() {
   );
 }
 
-// useSearchParams must sit under a Suspense boundary for static export.
 export default function AgentDetailPage() {
   return (
     <React.Suspense fallback={null}>

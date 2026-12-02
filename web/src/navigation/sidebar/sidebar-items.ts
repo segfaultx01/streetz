@@ -101,7 +101,6 @@ export const sidebarItems: NavGroup[] = [
   },
 ];
 
-// Rebuild display labels when the active language changes; IDs and URLs stay stable.
 export function getSidebarItems(t: (key: string) => string): NavGroup[] {
   return sidebarItems.map((group) => ({
     ...group,

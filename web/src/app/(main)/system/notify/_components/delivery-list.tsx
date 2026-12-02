@@ -16,7 +16,6 @@ import { api } from "@/lib/api";
 import { statusMeta, toneClasses } from "@/lib/status";
 import type { NotificationChannel, NotificationDelivery } from "@/lib/types";
 
-// DeliveryList 是投递记录表：可按渠道与状态筛选，失败项可手动重发。
 export function DeliveryList({ channels }: { channels: NotificationChannel[] }) {
   const { t: translate, liveT, i18n } = useLiveTranslation();
   const [rows, setRows] = React.useState<NotificationDelivery[]>([]);
@@ -125,7 +124,7 @@ export function DeliveryList({ channels }: { channels: NotificationChannel[] }) 
               rows.map((d) => (
                 <TableRow key={d.id}>
                   <TableCell className="text-muted-foreground text-xs whitespace-nowrap">
-                    {formatTime(d.created_at, i18n.resolvedLanguage ?? "zh-CN")}
+                    {formatTime(d.created_at, i18n.resolvedLanguage ?? "en")}
                   </TableCell>
                   <TableCell>
                     <div className="flex items-center gap-2">
@@ -154,7 +153,7 @@ export function DeliveryList({ channels }: { channels: NotificationChannel[] }) 
                     {d.last_error ? notificationError(d.last_error, translate) : ""}
                   </TableCell>
                   <TableCell>
-                    {/* 只有失败/跳过的才给重发入口：已送达的重发会造成重复推送。 */}
+                    { }
                     {(d.state === "failed" || d.state === "skipped") && (
                       <Button size="sm" variant="outline" onClick={() => retry(d.id)}>
                         <RotateCcwIcon /> {translate("notify.retry")}

@@ -9,7 +9,6 @@ import { MOCK } from "@/lib/mock/enabled";
 import type { LogLine } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-// Mock demo：无后端 SSE，塞几行示例日志。
 const MOCK_LOGS: LogLine[] = [
   {
     seq: 1,
@@ -87,7 +86,6 @@ export default function LogsPage() {
   const pausedRef = React.useRef(false);
   pausedRef.current = paused;
 
-  // Minimum db_id seen — used as the cursor for loading older history.
   const minDbId = React.useMemo(() => {
     let min = 0;
     for (const l of lines) {
@@ -96,8 +94,6 @@ export default function LogsPage() {
     return min;
   }, [lines]);
 
-  // Live tail via SSE. on connect, replays whatever is in the ring (includes
-  // DB-restored history from the last 100 rows written before restart).
   React.useEffect(() => {
     if (MOCK) {
       setLines(MOCK_LOGS);
@@ -110,13 +106,11 @@ export default function LogsPage() {
         const l = JSON.parse(e.data) as LogLine;
         setLines((prev) => (prev.some((x) => x.seq === l.seq) ? prev : [...prev, l].slice(-3000)));
       } catch {
-        /* ignore malformed frame */
       }
     };
     return () => es.close();
   }, []);
 
-  // Mark "has more" once we have any db_id in view.
   React.useEffect(() => {
     if (minDbId > 1) setHasMore(true);
   }, [minDbId]);
@@ -130,14 +124,12 @@ export default function LogsPage() {
       if (!res.ok) return;
       const data = (await res.json()) as { items: LogLine[]; has_more: boolean };
       if (data.items?.length) {
-        // Assign synthetic seq numbers below current minimum to keep dedup working.
         setLines((prev) => {
           const minSeq = prev.reduce((m, l) => Math.min(m, l.seq ?? 0), 0);
           const older = data.items.map((l, i) => ({
             ...l,
             seq: minSeq - data.items.length + i,
           }));
-          // Prepend, dedup by db_id, cap at 5000.
           const merged = [...older, ...prev];
           const seen = new Set<number>();
           const deduped = merged.filter((l) => {

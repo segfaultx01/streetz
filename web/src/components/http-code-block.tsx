@@ -227,8 +227,6 @@ function countMatches(value: string, query: string) {
   }
 }
 
-// Empty grid rows have no text, so native selection copying drops their newlines.
-// Map the selected DOM boundaries back to the raw packet instead.
 function selectedPacketText(container: HTMLElement, value: string, lines: string[]): string | null {
   const selection = window.getSelection();
   if (!selection || selection.isCollapsed || selection.rangeCount !== 1) return null;

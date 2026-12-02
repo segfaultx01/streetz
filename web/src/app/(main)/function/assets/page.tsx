@@ -159,34 +159,28 @@ function AssetsContent() {
   const assetsRequestRef = React.useRef(0);
   const [rowsTab, setRowsTab] = React.useState("");
 
-  // asset selection & delete
   const [selected, setSelected] = React.useState<Set<number>>(new Set());
   const [deleteIds, setDeleteIds] = React.useState<number[]>([]);
   const [deleteOpen, setDeleteOpen] = React.useState(false);
   const [deleting, setDeleting] = React.useState(false);
 
-  // company delete
   const [companyDeleteTarget, setCompanyDeleteTarget] = React.useState<Company | null>(null);
   const [companyDeleteAssets, setCompanyDeleteAssets] = React.useState(false);
   const [companyDeleting, setCompanyDeleting] = React.useState(false);
 
-  // Companies + per-type counts (tab badges) — loaded on demand, no background polling.
   const loadMeta = React.useCallback(() => {
     api
       .companies()
       .then(setCompanies)
       .catch(() => {
-        /* Keep the last successful company snapshot on a transient failure. */
       });
     api
       .assetCounts()
       .then(setCounts)
       .catch(() => {
-        /* Keep the last successful counters on a transient failure. */
       });
   }, []);
 
-  // Manual refresh: reload counts/companies and re-fetch the current page.
   const refresh = React.useCallback(() => {
     loadMeta();
     setRefreshKey((k) => k + 1);
@@ -263,7 +257,6 @@ function AssetsContent() {
     loadMeta();
   }, [loadMeta]);
 
-  // Reset query + page + selection when switching tabs
   // biome-ignore lint/correctness/useExhaustiveDependencies: tab changes intentionally reset tab-local controls.
   React.useEffect(() => {
     setQuery(assetTarget?.type === tab ? `id==${assetTarget.id}` : "");
@@ -280,7 +273,6 @@ function AssetsContent() {
 
   const dslMode = query.trim() !== "";
 
-  // Server-side paginated page loader for the active data tab (company tab excluded).
   // biome-ignore lint/correctness/useExhaustiveDependencies: refreshKey is an explicit manual-reload trigger.
   React.useEffect(() => {
     if (tab === "company") return;
@@ -333,7 +325,6 @@ function AssetsContent() {
   const tabCounts: Record<string, number> = { ...counts, company: companies.length };
   const totalAssets = Object.values(counts).reduce((a, b) => a + b, 0);
 
-  // rows are already the current server-side page.
   const tabData = (type: string): Asset[] => (rowsTab === type ? rows : []);
   const currentRows = tabData(tab);
   const slice = <T,>(list: T[]) => list;
@@ -425,7 +416,7 @@ function AssetsContent() {
           </TabsList>
         </div>
 
-        {/* 企业 */}
+        { }
         <TabsContent value="company" className="mt-0 flex min-h-0 flex-1 flex-col">
           <Card className="flex min-h-0 flex-1 flex-col overflow-hidden py-0">
             <div className="min-h-0 flex-1 overflow-auto">
@@ -494,7 +485,7 @@ function AssetsContent() {
           </Card>
         </TabsContent>
 
-        {/* 根域名 */}
+        { }
         <TabsContent value="root_domain" className="mt-0 flex min-h-0 flex-1 flex-col gap-2">
           {searchBox}
           <AssetCard
@@ -537,7 +528,7 @@ function AssetsContent() {
           </AssetCard>
         </TabsContent>
 
-        {/* IP */}
+        { }
         <TabsContent value="ip" className="mt-0 flex min-h-0 flex-1 flex-col gap-2">
           {searchBox}
           <AssetCard
@@ -584,7 +575,7 @@ function AssetsContent() {
           </AssetCard>
         </TabsContent>
 
-        {/* 子域名 */}
+        { }
         <TabsContent value="subdomain" className="mt-0 flex min-h-0 flex-1 flex-col gap-2">
           {searchBox}
           <AssetCard
@@ -633,7 +624,7 @@ function AssetsContent() {
           </AssetCard>
         </TabsContent>
 
-        {/* 应用 */}
+        { }
         <TabsContent value="app" className="mt-0 flex min-h-0 flex-1 flex-col gap-2">
           {searchBox}
           <AssetCard
@@ -680,7 +671,7 @@ function AssetsContent() {
           </AssetCard>
         </TabsContent>
 
-        {/* 服务 */}
+        { }
         <TabsContent value="service" className="mt-0 flex min-h-0 flex-1 flex-col gap-2">
           {searchBox}
           <AssetCard
@@ -787,7 +778,7 @@ function AssetsContent() {
           </AssetCard>
         </TabsContent>
 
-        {/* 接口 */}
+        { }
         <TabsContent value="endpoint" className="mt-0 flex min-h-0 flex-1 flex-col gap-2">
           {searchBox}
           <AssetCard
@@ -1061,8 +1052,6 @@ function CompanyAvatar({ name, logo }: { name: string; logo?: string }) {
   );
 }
 
-// 后端返回的 warnings 说的是既有数据问题（不是本次提交的行有错），保存本身已经
-// 成功。给更长的停留时间，因为它需要用户去处理具体的资产，扫一眼标题不够。
 function showScopeWarnings(warnings?: string[]) {
   for (const warning of warnings ?? []) {
     toast.warning(warning, { duration: 15000 });
@@ -1081,7 +1070,6 @@ function savedScopeText(company: Company): string {
     .join("\n");
 }
 
-// 新增企业使用与任务、LLM 编辑一致的右侧抽屉。
 function CompanyDialog({ onSaved }: { onSaved: () => void }) {
   const { ui } = useUITranslation();
 
@@ -1163,7 +1151,6 @@ function CompanyDialog({ onSaved }: { onSaved: () => void }) {
   );
 }
 
-// 编辑（覆盖）资产范围弹窗
 function EditScopeDialog({ company, onSaved }: { company: Company; onSaved: () => void }) {
   const { ui } = useUITranslation();
 
@@ -1249,7 +1236,6 @@ function EditScopeDialog({ company, onSaved }: { company: Company; onSaved: () =
   );
 }
 
-// 追加资产范围弹窗
 function AppendScopeDialog({ company, onSaved }: { company: Company; onSaved: () => void }) {
   const { ui } = useUITranslation();
 

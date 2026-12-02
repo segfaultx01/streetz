@@ -20,22 +20,16 @@ import { useUITranslation } from "@/i18n/use-ui-translation";
 import { api } from "@/lib/api";
 import type { Agent, Tool } from "@/lib/types";
 
-// Traffic tools are host tools gated by the global 流量捕获 switch: bindable, but
-// only usable when capture is on. Keep in sync with traffic.SeedToolMetas.
 const TRAFFIC_TOOL_KEYS = new Set(["traffic_search", "traffic_get"]);
 
-// paramRows flattens schema.properties into an ordered row list for editing.
-// name/type/required are read-only (welded to the Go handler); description/default
-// are editable. Non-scalar params (array/object) can't carry an editable default.
-// parentKey is set for rows that live inside an array param's items.properties.
 type ParamRow = {
   name: string;
   type: string;
   required: boolean;
   description: string;
-  defaultStr: string; // "" = no default declared
+  defaultStr: string;
   scalar: boolean;
-  parentKey?: string; // set when this is a sub-field of an array param's items
+  parentKey?: string;
 };
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -54,7 +48,6 @@ function toRows(schema: Record<string, any>): ParamRow[] {
       defaultStr: hasDefault ? String((p as Record<string, unknown>).default) : "",
       scalar: ["string", "integer", "number", "boolean"].includes(type),
     });
-    // Expand items.properties for array params so sub-fields are editable.
     if (type === "array") {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const itemProps = (p as any)?.items?.properties as Record<string, Record<string, unknown>> | undefined;
@@ -80,8 +73,6 @@ function toRows(schema: Record<string, any>): ParamRow[] {
   return rows;
 }
 
-// coerceDefault turns the edited default string back into a typed JSON value, or
-// undefined to drop the "default" key entirely.
 function coerceDefault(type: string, raw: string): unknown {
   const s = raw.trim();
   if (s === "") return undefined;
@@ -93,14 +84,12 @@ function coerceDefault(type: string, raw: string): unknown {
   return raw;
 }
 
-// applyRows writes edited rows back into a deep-copied schema (structure untouched).
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function applyRows(schema: Record<string, any>, rows: ParamRow[]): Record<string, any> {
   const next = structuredClone(schema ?? {});
   const props = (next.properties ?? {}) as Record<string, Record<string, unknown>>;
   for (const r of rows) {
     if (r.parentKey) {
-      // Sub-field of an array param's items.properties
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const parent = props[r.parentKey] as any;
       const subP = parent?.items?.properties?.[r.name] as Record<string, unknown> | undefined;
@@ -125,7 +114,6 @@ function applyRows(schema: Record<string, any>, rows: ParamRow[]): Record<string
   return next;
 }
 
-// ToolEditor is the full edit form for one tool, rendered inside the drawer.
 function ToolEditor({
   tool,
   agents,
@@ -141,7 +129,6 @@ function ToolEditor({
 }) {
   const { ui } = useUITranslation();
 
-  // traffic tools can't be bound/enabled until the global 流量捕获 switch is on.
   const trafficGated = TRAFFIC_TOOL_KEYS.has(tool.key) && !captureOn;
   const [description, setDescription] = React.useState(tool.description);
   const [bound, setBound] = React.useState<string[]>(tool.agents);
@@ -192,7 +179,7 @@ function ToolEditor({
             {ui("screen.f4aeb014f9325f")}
           </div>
         )}
-        {/* binding + switch */}
+        { }
         <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
           <div className="grid gap-1.5">
             <Label className="text-muted-foreground text-xs">{ui("screen.d2a8ed3e865d05")}</Label>
@@ -221,7 +208,7 @@ function ToolEditor({
           </div>
         </div>
 
-        {/* description */}
+        { }
         <div className="grid gap-1.5">
           <Label className="text-muted-foreground text-xs">{ui("screen.9b967dfa2d272b")}</Label>
           <Textarea
@@ -232,7 +219,7 @@ function ToolEditor({
           />
         </div>
 
-        {/* params */}
+        { }
         <div className="grid gap-2">
           <Label className="text-muted-foreground text-xs">{ui("screen.83e6de7c56800a")}</Label>
           {rows.length === 0 && <span className="text-muted-foreground text-xs">{ui("screen.c336c3a5f5baa0")}</span>}
@@ -296,7 +283,6 @@ function ToolEditor({
   );
 }
 
-// ToolGridCard is one clickable tile in the catalog grid.
 function ToolGridCard({ tool, onClick }: { tool: Tool; onClick: () => void }) {
   const { ui } = useUITranslation();
 
@@ -400,7 +386,6 @@ export default function ToolsPage() {
   const customTools = tools.filter((t) => !t.system && matchTool(t));
   const allSystemCount = tools.filter((t) => t.system).length;
   const allCustomCount = tools.filter((t) => !t.system).length;
-  // clicking a built-in tool opens the binding drawer; a custom tool opens its full editor.
   const openTool = (t: Tool) => (t.system ? setSelectedKey(t.key) : setCustomEdit(t));
 
   return (
@@ -521,7 +506,6 @@ export default function ToolsPage() {
   );
 }
 
-// ---- 自定义工具编辑器 ----
 
 type ExecState = {
   command: string;
@@ -573,7 +557,6 @@ function CustomToolDialog({
   const [testing, setTesting] = React.useState(false);
   const [testResult, setTestResult] = React.useState<{ output: string; is_error: boolean } | null>(null);
 
-  // (re)load form state when opening.
   React.useEffect(() => {
     if (!edit) return;
     setParamsText("");
@@ -633,7 +616,6 @@ function CustomToolDialog({
       try {
         headers = JSON.parse(ex.headers);
       } catch {
-        /* validated on save */
       }
     }
     return {
@@ -707,8 +689,6 @@ function CustomToolDialog({
       toast.error(ui("screen.0580fcee37e020") + (e as Error).message);
     }
   }
-  // runTest dry-runs the CURRENT form (unsaved) with the sample params, so a
-  // template/script/request can be debugged before saving.
   async function runTest() {
     let params: Record<string, unknown> = {};
     if (paramsText.trim()) {

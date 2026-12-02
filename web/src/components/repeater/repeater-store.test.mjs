@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import test from "node:test";
 
-// Keep the tests runnable on Node 20 as well as versions with native TS support.
 const require = createRequire(import.meta.url);
 require("ts-node").register({
   transpileOnly: true,
@@ -211,7 +210,7 @@ function setupStore(t) {
   useRepeaterStore.setState({ workspace: addTab(defaultWorkspace()), inflight: {} });
   t.after(() => {
     useRepeaterStore.setState({ workspace: null, inflight: {} });
-    flush(); // Cancel pending persistence without writing to another test's storage.
+    flush();
     if (previousWindow === undefined) delete globalThis.window;
     else globalThis.window = previousWindow;
   });
@@ -277,7 +276,6 @@ test("busy state survives remount and successful completion records without an e
   unmount();
   store.setActiveTab(other.id);
   store.setActiveTab(tab.id);
-  // A remounted editor reads the same store selector to disable duplicate sends.
   assert.equal(useRepeaterStore.getState().inflight[tab.id] !== undefined, true);
   assert.equal(useRepeaterStore.getState().workspace.tabs[0].response.body, "previous");
   store.setActiveTab(other.id);

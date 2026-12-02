@@ -1,8 +1,6 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
 
-// Use the existing TypeScript dev dependency to exercise the real mock routes,
-// including their extensionless imports, without adding a test runtime.
 require("ts-node").register({
   skipProject: true,
   transpileOnly: true,
@@ -32,8 +30,6 @@ const fixtures = [
   finding("15", "40", "critical", 1),
   finding("16", "10", "high", 3, "resolved"),
 ];
-// handler.ts snapshots fixtures on import. Restore exported demo data immediately;
-// node:test runs this test file in its own process, separate from the application.
 const original = data.findings.slice();
 let mockHandle;
 try {

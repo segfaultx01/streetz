@@ -69,7 +69,7 @@ function ScheduleTimeline({ schedule, loading }: { schedule?: TaskSchedule; load
   const { t: translate, i18n } = useLiveTranslation();
   const { formatTime, historyActionText, scheduleErrorText } = scheduleDisplay(
     translate,
-    i18n.resolvedLanguage ?? "zh-CN",
+    "en",
   );
   if (loading) {
     return (
@@ -79,8 +79,6 @@ function ScheduleTimeline({ schedule, loading }: { schedule?: TaskSchedule; load
       </div>
     );
   }
-  // The API returns newest first. Keep that order so the latest transition is
-  // visible immediately when a row is expanded.
   const events = schedule?.history ?? [];
   if (!events.length) {
     return <div className="py-4 text-muted-foreground text-sm">{translate("schedule.emptyTimeline")}</div>;
@@ -156,7 +154,7 @@ function ScheduleForm({
   saving: boolean;
 }) {
   const { t: translate, i18n } = useLiveTranslation();
-  const { weekdays } = scheduleDisplay(translate, i18n.resolvedLanguage ?? "zh-CN");
+  const { weekdays } = scheduleDisplay(translate, "en");
   const [draft, setDraft] = React.useState(value);
   const [taskQuery, setTaskQuery] = React.useState("");
   const set = (patch: Partial<ScheduleInput>) => setDraft((v) => ({ ...v, ...patch }));
@@ -346,7 +344,7 @@ export default function SchedulesPage() {
     formatTime,
     statusText,
     scheduleErrorText,
-  } = scheduleDisplay(translate, i18n.resolvedLanguage ?? "zh-CN");
+  } = scheduleDisplay(translate, "en");
   const [items, setItems] = React.useState<TaskSchedule[]>([]);
   const [tasks, setTasks] = React.useState<Task[]>([]);
   const [loading, setLoading] = React.useState(true);
@@ -378,10 +376,8 @@ export default function SchedulesPage() {
   const filteredItems = !normalizedQuery
     ? items
     : items.filter((item) => {
-        const translations = ["zh-CN", "en"].flatMap((locale) => {
-          const display = scheduleDisplay(i18n.getFixedT(locale), locale);
-          return [display.periodLabel(item), display.windowLabel(item)];
-        });
+        const display = scheduleDisplay(translate, "en");
+        const translations = [display.periodLabel(item), display.windowLabel(item)];
         return [item.name, String(item.id), ...translations, ...item.task_ids.map(String)]
           .join(" ")
           .toLowerCase()

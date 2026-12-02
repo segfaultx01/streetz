@@ -4,12 +4,8 @@ import { NextResponse } from "next/server";
 const AUTH_PAGES = ["/login", "/setup"];
 
 export async function proxy(request: NextRequest) {
-  // Mock demo：无真实登录，放行所有页面（客户端 auth 守卫也会放行）。
   if (process.env.NEXT_PUBLIC_MOCK === "1") return NextResponse.next();
 
-  // Pages served by Next dev must pass the same gate as the embedded UI.
-  // Only send credentials to a loopback backend; never follow redirects.
-  // Remote dev backends remain usable when their optional gate is disabled.
   let gate: Response;
   try {
     const backend = new URL(process.env.AUTOPENTEST_API ?? "http://localhost:8787");
@@ -56,12 +52,10 @@ export async function proxy(request: NextRequest) {
   const token = request.cookies.get("artex_token")?.value;
   const isAuthPage = AUTH_PAGES.some((p) => pathname === p || pathname.startsWith(`${p}/`));
 
-  // 未登录 → 跳转登录页
   if (!token && !isAuthPage) {
     return finish(NextResponse.redirect(new URL("/login", request.url)));
   }
 
-  // 已登录时访问登录/初始化页 → 跳转主界面
   if (token && isAuthPage) {
     return finish(NextResponse.redirect(new URL("/function/tasks", request.url)));
   }
@@ -70,7 +64,6 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  // 跳过 Next.js 内部路由、API 路由、favicon 及 public/ 下的静态文件（含图片、字体等）
   matcher: [
     "/((?!_next/static|_next/image|favicon\\.ico|api/|.*\\.(?:png|jpg|jpeg|gif|webp|svg|ico|woff2?|ttf|otf)$).*)",
   ],

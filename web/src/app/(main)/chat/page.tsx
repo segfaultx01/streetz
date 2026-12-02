@@ -64,21 +64,18 @@ import { isBtwCommand } from "@/lib/side-questions";
 import type { Activity, Agent, ChatAttachment, Conversation, LLMProfile } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-// fmtBytes renders a human file size for attachment chips (mirrors transcript.tsx).
 function fmtBytes(n: number): string {
   if (n >= 1 << 20) return `${(n / (1 << 20)).toFixed(1)} MB`;
   if (n >= 1 << 10) return `${(n / (1 << 10)).toFixed(1)} KB`;
   return `${n} B`;
 }
 
-// fmtTokens renders a compact token count (1234 → 1.2k, 2_000_000 → 2M).
 function fmtTokens(n: number): string {
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(n >= 10_000_000 ? 0 : 1)}M`;
   if (n >= 1000) return `${(n / 1000).toFixed(n >= 10000 ? 0 : 1)}k`;
   return String(n);
 }
 
-// fmtDuration renders an elapsed milliseconds span compactly (90s → 1m30s).
 function fmtDuration(ms: number): string {
   const s = Math.floor(ms / 1000);
   if (s < 60) return `${s}s`;
@@ -88,23 +85,15 @@ function fmtDuration(ms: number): string {
   return `${h}h${String(m % 60).padStart(2, "0")}m`;
 }
 
-// HISTORY_PAGE is how many steps one history page loads: the latest page on open,
-// then one more page each time the user scrolls to the top. Kept modest so a long
-// thread stays snappy (only ~a page of rows is in the DOM until you scroll up).
 const HISTORY_PAGE = 200;
 const CONVERSATION_LIST_PAGE = 100;
 
-// Which agent groups the user has collapsed in the left rail. Persisted so the
-// rail looks the same after a reload; unknown keys are harmless (a deleted agent
-// simply never renders a group again).
 const COLLAPSED_AGENTS_KEY = "artex.chat.collapsed-agents";
 
 function conversationIsPinned(conversation: Conversation): boolean {
   return conversation.pinned ?? Boolean(conversation.pinned_at);
 }
 
-// AgentGroup is one collapsible section of the left rail: all unpinned
-// conversations of a single agent, newest activity first.
 interface AgentGroup {
   key: string;
   name: string;
@@ -112,9 +101,6 @@ interface AgentGroup {
   runningCount: number;
 }
 
-// groupByAgent buckets conversations by agent, preserving the incoming order
-// both inside a group and across groups. The server already sorts by updated_at
-// DESC, so first-appearance order == most-recently-active group first.
 function groupByAgent(conversations: Conversation[], agentByKey: Map<string, Agent>): AgentGroup[] {
   const groups = new Map<string, AgentGroup>();
   for (const conversation of conversations) {
@@ -134,8 +120,6 @@ function groupByAgent(conversations: Conversation[], agentByKey: Map<string, Age
   return [...groups.values()];
 }
 
-// LiveBadge is the small pulsing "实时" chip reused from the task's main-agent
-// console — shown while a turn is streaming.
 function LiveBadge() {
   const { t: translate } = useLiveTranslation();
   return (
@@ -146,8 +130,6 @@ function LiveBadge() {
   );
 }
 
-// Composer is the shared bottom input (textarea grows to a cap, Enter sends,
-// Shift+Enter newlines) — the same affordance across DraftChat and ChatView.
 function Composer({
   value,
   onChange,
@@ -173,7 +155,6 @@ function Composer({
   running?: boolean;
   onStop?: () => void;
   stopDisabled?: boolean;
-  // 方式1 文件上传:传了 onPickFiles 才显示回形针按钮 + 附件 chip 预览。
   attachments?: ChatAttachment[];
   onPickFiles?: (files: File[]) => void;
   onRemoveAttachment?: (path: string) => void;
@@ -183,7 +164,6 @@ function Composer({
   const { t: translate } = useLiveTranslation();
   const fileInputRef = React.useRef<HTMLInputElement>(null);
   const atts = attachments ?? [];
-  // 发送键位由系统设置决定（localStorage），默认 Enter 发送。
   const sendMode = useChatSendMode();
   function onKeyDown(e: React.KeyboardEvent<HTMLTextAreaElement>) {
     if (!shouldSubmitOnKey(e, sendMode)) return;
@@ -227,10 +207,8 @@ function Composer({
               multiple
               className="hidden"
               onChange={(e) => {
-                // FileList 与 input 元素活绑定:必须先快照成数组,再清空 value,
-                // 否则异步的 onPickFiles(比如草稿态要先建会话)恢复执行时会拿到空列表。
                 const picked = Array.from(e.target.files ?? []);
-                e.target.value = ""; // allow re-picking the same file
+                e.target.value = "";
                 if (picked.length > 0) onPickFiles(picked);
               }}
             />
@@ -265,8 +243,6 @@ function Composer({
           </Button>
         )}
         {running ? (
-          // while a run is in flight the send button becomes a stop button —
-          // aborts just this session (the trigger queue keeps going).
           <Button
             size="icon"
             variant="destructive"
@@ -292,8 +268,6 @@ function Composer({
   );
 }
 
-// LLMProfileRow shows the active LLM config below the composer and lets the user
-// switch it via a Popover. `selected` is the profile id or null for default.
 function LLMProfileRow({
   profiles,
   selected,
@@ -338,7 +312,7 @@ function LLMProfileRow({
           <p className="text-muted-foreground px-2 py-1 text-[11px] font-medium">
             {translate("overview.chooseProfile")}
           </p>
-          {/* default option */}
+          { }
           <button
             type="button"
             onClick={() => {
@@ -389,10 +363,6 @@ function LLMProfileRow({
   );
 }
 
-// DraftChat is the default right-pane view: a fresh chat (agent picker in the
-// header, centered empty state, composer) with NO conversation created yet. The
-// conversation is created lazily on the first send (ChatGPT-style), then the
-// parent switches to the real ChatView.
 function DraftChat({
   agents,
   profiles,
@@ -409,7 +379,6 @@ function DraftChat({
   const [sending, setSending] = React.useState(false);
   const [uploading, setUploading] = React.useState(false);
 
-  // default the agent to Auto once agents load.
   React.useEffect(() => {
     if (!agentKey && agents.some((a) => a.key === "auto")) setAgentKey("auto");
   }, [agentKey, agents]);
@@ -430,11 +399,6 @@ function DraftChat({
     }
   }
 
-  // Attachments need a conversation to own the uploads dir (sessions/conv-<id>/),
-  // and a draft has none yet — so picking a file CREATES the conversation, uploads
-  // into it, then hands off to ChatView carrying the typed text + attachments (the
-  // user sends from there). Mirrors the task main-agent console's upload, adapted to
-  // the ChatGPT-style lazy-create flow.
   async function pickFiles(files: File[]) {
     if (files.length === 0 || !agentKey || uploading || sending) return;
     setUploading(true);
@@ -475,7 +439,7 @@ function DraftChat({
 
   return (
     <>
-      {/* empty / landing state fills the panel */}
+      { }
       <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 px-4 text-center">
         <div className="bg-primary/10 flex size-12 items-center justify-center rounded-full">
           <Bot className="text-primary size-6" />
@@ -506,9 +470,6 @@ function DraftChat({
   );
 }
 
-// ChatView is the right pane for one conversation — mirrors the task detail's
-// main-agent console: header with agent + live badge + token/duration meta, a
-// scroll-stick transcript (chat mode), and the composer.
 function ChatView({
   conv,
   agents,
@@ -520,8 +481,6 @@ function ChatView({
   conv: Conversation;
   agents: Agent[];
   profiles: LLMProfile[];
-  // pending text + already-uploaded attachments handed off from a draft that
-  // created this conversation via the paperclip (consumed once, on mount).
   initial?: { input?: string; attachments?: ChatAttachment[] };
   onTitleMaybeChanged: () => void;
   onConvUpdated: () => void;
@@ -533,15 +492,14 @@ function ChatView({
   const [input, setInput] = React.useState(initial?.input ?? "");
   const [sending, setSending] = React.useState(false);
   const [stopping, setStopping] = React.useState(false);
-  // 方式1 文件上传:已上传的附件(落到 sessions/conv-<id>/uploads/),随下条消息一起发。
   const [attachments, setAttachments] = React.useState<ChatAttachment[]>(initial?.attachments ?? []);
   const [uploading, setUploading] = React.useState(false);
-  const cursorRef = React.useRef(0); // newest loaded id — incremental-tail anchor
-  const earliestRef = React.useRef(0); // earliest loaded id — reverse-pagination anchor
-  const hasMoreRef = React.useRef(false); // older history remains above the loaded window
-  const loadingMoreRef = React.useRef(false); // guard: one scroll-up load at a time
+  const cursorRef = React.useRef(0);
+  const earliestRef = React.useRef(0);
+  const hasMoreRef = React.useRef(false);
+  const loadingMoreRef = React.useRef(false);
   const [historyLoaded, setHistoryLoaded] = React.useState(false);
-  const [hasMore, setHasMore] = React.useState(false); // drives the "load earlier" hint
+  const [hasMore, setHasMore] = React.useState(false);
   const agent = agents.find((a) => a.key === conv.agent_key);
   const currentProfileId = conv.llm_profile_id ?? null;
   const side = useSideQuestions(`/api/conversations/${conv.id}`);
@@ -555,10 +513,8 @@ function ChatView({
     }
   }
 
-  // conversation-scoped detail fetcher for the reused Transcript renderer.
   const fetchDetail = React.useCallback((seq: number) => api.conversationMsgDetail(conv.id, seq), [conv.id]);
 
-  // seq of the most-recent TodoWrite tool call (for the Todo popover); null if none.
   const latestTodoSeq = React.useMemo(() => {
     for (let i = messages.length - 1; i >= 0; i--) {
       const a = messages[i];
@@ -567,11 +523,6 @@ function ChatView({
     return null;
   }, [messages]);
 
-  // reset + load whenever the selected conversation changes. Load only the LATEST
-  // page on open — a long thread's final answer sits at the very end, so the newest
-  // page shows it immediately (issue #3: opening/refresh used to load the oldest
-  // page, so the completed result was missing until another message advanced the
-  // cursor). Older history streams in on scroll-up (loadEarlier below).
   React.useEffect(() => {
     cursorRef.current = 0;
     earliestRef.current = 0;
@@ -594,8 +545,6 @@ function ChatView({
         setHistoryLoaded(true);
       })
       .catch(() => {
-        // A source link can retry history through its locator; ordinary chats
-        // retain the existing usable empty state on a transient failure.
         if (live) setHistoryLoaded(true);
       });
     return () => {
@@ -603,13 +552,10 @@ function ChatView({
     };
   }, [conv.id]);
 
-  // A trigger or another tab may start a turn while this conversation is open.
-  // A false list snapshot must not stop the tail before its final messages load.
   React.useEffect(() => {
     if (conv.running) setRunning(true);
   }, [conv.running]);
 
-  // poll while a turn is running: pull new steps after the cursor.
   React.useEffect(() => {
     if (!running) return;
     let live = true;
@@ -625,11 +571,9 @@ function ChatView({
         cursorRef.current = Math.max(cursorRef.current, r.cursor);
         keepPolling = r.running;
         setRunning(r.running);
-        if (!r.running) onTitleMaybeChanged(); // first-turn auto-title landed
+        if (!r.running) onTitleMaybeChanged();
       } catch {
-        /* transient — keep polling */
       } finally {
-        // Slow responses must not overlap another poll with the same cursor.
         if (live && keepPolling) timer = setTimeout(() => void tick(), 1000);
       }
     };
@@ -658,15 +602,12 @@ function ChatView({
     mergeFocusPage,
   );
 
-  // ---- transcript auto-scroll (open → bottom; stick to bottom unless scrolled up) ----
   const contentRef = React.useRef<HTMLDivElement | null>(null);
   const atBottomRef = React.useRef(true);
   const viewport = React.useCallback(
     () => (contentRef.current?.closest('[data-slot="scroll-area-viewport"]') as HTMLElement | null) ?? null,
     [],
   );
-  // Scroll-up loads one older page and prepends it, preserving the visual position
-  // so the view doesn't jump (record height/offset before, restore the delta after).
   const loadEarlier = React.useCallback(async () => {
     if (loadingMoreRef.current || !hasMoreRef.current) return;
     const vp = viewport();
@@ -687,7 +628,6 @@ function ChatView({
         if (v) v.scrollTop = prevTop + (v.scrollHeight - prevH);
       });
     } catch {
-      /* transient — a later scroll retries */
     } finally {
       loadingMoreRef.current = false;
     }
@@ -698,12 +638,11 @@ function ChatView({
     const onScroll = () => {
       if (approvalFocus.state && !focusHistory.ready) return;
       atBottomRef.current = vp.scrollTop + vp.clientHeight >= vp.scrollHeight - 60;
-      if (vp.scrollTop <= 80) void loadEarlier(); // near top → pull an older page
+      if (vp.scrollTop <= 80) void loadEarlier();
     };
     vp.addEventListener("scroll", onScroll, { passive: true });
     return () => vp.removeEventListener("scroll", onScroll);
   }, [viewport, loadEarlier, approvalFocus.state, focusHistory.ready]);
-  // open/switch a conversation → jump to the latest (bottom)
   // biome-ignore lint/correctness/useExhaustiveDependencies: changing conversations intentionally retriggers the scroll reset.
   React.useLayoutEffect(() => {
     const vp = viewport();
@@ -712,7 +651,6 @@ function ChatView({
       atBottomRef.current = true;
     }
   }, [conv.id, viewport]);
-  // new activity → stick to bottom only if the user is already pinned there
   // biome-ignore lint/correctness/useExhaustiveDependencies: message and running changes intentionally retrigger bottom anchoring.
   React.useLayoutEffect(() => {
     if (approvalFocus.state || !atBottomRef.current) return;
@@ -720,8 +658,6 @@ function ChatView({
     if (vp) vp.scrollTop = vp.scrollHeight;
   }, [messages, running, viewport, approvalFocus.state]);
 
-  // Per-conversation token total, live — same accounting as the main-agent
-  // console: completed runs' `result` sum + the in-progress run's latest `usage`.
   const tokenTotal = React.useMemo(() => {
     let i = 0,
       o = 0,
@@ -729,7 +665,7 @@ function ChatView({
     let li = 0,
       lo = 0,
       lcr = 0;
-    let turns = 0; // agent 循环轮次 = 模型调用次数（每次一条 kind='usage'）
+    let turns = 0;
     for (const a of messages) {
       if (a.kind === "result") {
         i += a.input_tokens ?? 0;
@@ -749,8 +685,6 @@ function ChatView({
     return { i: I, o: O, cr: CR, turns, any: I + O + CR > 0 };
   }, [messages]);
 
-  // pickFiles uploads into this conversation's session dir (sessions/conv-<id>/
-  // uploads/) and queues the returned metadata to send with the next message.
   async function pickFiles(files: File[]) {
     if (files.length === 0) return;
     setUploading(true);
@@ -774,21 +708,16 @@ function ChatView({
     setAttachments([]);
     try {
       await api.sendConversationMessage(conv.id, msg, atts.length ? atts : undefined);
-      // The live loop pulls the persisted human turn immediately. Sharing that
-      // fetch avoids racing a separate post-send request against the poller.
       setRunning(true);
     } catch (e) {
       toast.error(translate("overview.sendFailedPrefix") + localizedError(e, translate));
-      setInput(msg); // restore so the user doesn't lose their text
-      setAttachments(atts); // and their attachments
+      setInput(msg);
+      setAttachments(atts);
     } finally {
       setSending(false);
     }
   }
 
-  // stop aborts the in-flight run for this conversation. running flips to false on
-  // the next 1s poll once the backend unwinds the agent; the trigger queue is not
-  // affected — the agent's next queued fire still starts.
   async function stop() {
     if (stopping) return;
     setStopping(true);
@@ -809,7 +738,7 @@ function ChatView({
       noSnapshotHint={translate("overview.sideQuestionUnavailable")}
       emptyDescription={translate("overview.sideQuestionHelp")}
     >
-      {/* header: which agent + live + token meta */}
+      { }
       <div className="flex min-w-0 flex-wrap items-center gap-2 border-b px-4 py-2.5">
         <Bot className="text-muted-foreground size-4 shrink-0" />
         <span className="min-w-0 max-w-48 truncate text-sm font-medium">{agent?.name ?? conv.agent_key}</span>
@@ -840,7 +769,7 @@ function ChatView({
 
       <ApprovalExecutionFocus focus={approvalFocus} history={focusHistory} />
 
-      {/* messages */}
+      { }
       <ScrollArea type="auto" className="min-h-0 min-w-0 flex-1 [&_[data-slot=scroll-area-viewport]>div]:block!">
         <div className="min-w-0 max-w-full px-4 py-3" ref={contentRef}>
           {messages.length === 0 && !running ? (
@@ -892,9 +821,6 @@ function ChatView({
   );
 }
 
-// ConversationItem is one row in the left rail: title, agent subtitle, inline
-// rename, pin marker, and a compact action menu. Rows nested under an agent
-// group drop the agent subtitle (showAgent=false) — the header already says it.
 const ConversationItem = React.memo(function ConversationItem({
   conv,
   agent,
@@ -1067,8 +993,6 @@ const ConversationItem = React.memo(function ConversationItem({
   );
 });
 
-// AgentGroupHeader is the sticky, clickable divider above one agent's rows:
-// collapse chevron, agent name, a running marker, and the row count.
 function AgentGroupHeader({
   group,
   collapsed,
@@ -1141,19 +1065,11 @@ export default function ChatPage() {
   const [renamingId, setRenamingId] = React.useState<number | null>(null);
   const [renameText, setRenameText] = React.useState("");
   const [selectedConversationIds, setSelectedConversationIds] = React.useState<Set<number>>(() => new Set());
-  // selectionMode gates the multi-select UI: off by default (clean list, no
-  // checkboxes); the header "多选" button turns it on, "完成" turns it off and
-  // clears the selection.
   const [selectionMode, setSelectionMode] = React.useState(false);
   const [bulkDeleteOpen, setBulkDeleteOpen] = React.useState(false);
   const [bulkDeleting, setBulkDeleting] = React.useState(false);
   const [visibleConversationCount, setVisibleConversationCount] = React.useState(CONVERSATION_LIST_PAGE);
-  // Collapsed agent groups. Hydrated from localStorage after mount (not a lazy
-  // useState init) so the server and client render the same first pass.
   const [collapsedAgents, setCollapsedAgents] = React.useState<Set<string>>(() => new Set());
-  // Pending text + uploaded attachments handed off from a draft that created a
-  // conversation via the paperclip, keyed by the new conversation id (consumed once
-  // by ChatView on mount; ids never repeat, so leftover entries are harmless).
   const [pendingByConv, setPendingByConv] = React.useState<
     Record<number, { input?: string; attachments?: ChatAttachment[] }>
   >({});
@@ -1168,7 +1084,6 @@ export default function ChatPage() {
         setConvsLoaded(true);
       }
     } catch {
-      // Preserve the selected transcript and list on a transient poll failure.
     }
   }, []);
   React.useEffect(() => {
@@ -1176,18 +1091,14 @@ export default function ChatPage() {
       .agents()
       .then(setAgents)
       .catch(() => {
-        /* Agent metadata is optional for rendering an existing conversation. */
       });
     api
       .llmProfiles()
       .then(setProfiles)
       .catch(() => {
-        /* The conversation remains usable without profile labels. */
       });
   }, []);
 
-  // One list poll supplies runtime state for all sidebar rows, including the
-  // unselected ones. Await completion so slow requests do not overlap.
   React.useEffect(() => {
     let disposed = false;
     let timer: ReturnType<typeof setTimeout>;
@@ -1220,7 +1131,6 @@ export default function ChatPage() {
       if (Array.isArray(keys))
         setCollapsedAgents(new Set(keys.filter((key): key is string => typeof key === "string")));
     } catch {
-      // Corrupted entry → start with everything expanded.
     }
   }, []);
 
@@ -1233,9 +1143,6 @@ export default function ChatPage() {
     });
   }, []);
 
-  // Restore the open conversation from the URL (?c=<id>) on mount, so a refresh
-  // returns to the same thread instead of the empty draft view. Runs after
-  // hydration (not a lazy useState init) to avoid a server/client mismatch.
   React.useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     setSourceRequested(params.has("approval"));
@@ -1243,10 +1150,6 @@ export default function ChatPage() {
     const id = c ? Number(c) : NaN;
     if (Number.isFinite(id)) setSelectedId(id);
   }, []);
-  // Mirror the current selection into the URL (replaceState → no history spam). A
-  // selectedId with no matching conversation (e.g. a stale ?c=, or a just-created
-  // one before reloadConvs lands) simply renders the draft view — harmless — so we
-  // deliberately do NOT auto-clear it here (that raced new-conversation creation).
   React.useEffect(() => {
     const url = new URL(window.location.href);
     if (selectedId != null) url.searchParams.set("c", String(selectedId));
@@ -1264,8 +1167,6 @@ export default function ChatPage() {
     () => filteredConversations.slice(0, visibleConversationCount),
     [filteredConversations, visibleConversationCount],
   );
-  // Pinned rows stay a flat block above the groups (server order = pinned_at DESC);
-  // everything else is bucketed per agent, most-recently-active agent first.
   const pinnedConversations = React.useMemo(
     () => visibleConversations.filter(conversationIsPinned),
     [visibleConversations],
@@ -1278,21 +1179,17 @@ export default function ChatPage() {
       ),
     [visibleConversations, agentByKey],
   );
-  // conversation agents: custom agents + conversational built-ins (role=assistant,
-  // e.g. Auto / 渗透测试). The orchestration built-ins (goals/planner/mainagent/worker)
-  // are task-specific and stay hidden from the chat page.
   const chatAgents = React.useMemo(() => agents.filter((a) => !a.builtin || a.role === "assistant"), [agents]);
   const agentFilterOptions = React.useMemo(() => {
     const counts = new Map<string, number>();
     for (const conversation of convs) {
       counts.set(conversation.agent_key, (counts.get(conversation.agent_key) ?? 0) + 1);
     }
-    // Include historical sources even if their Agent has since been disabled or deleted.
     const keys = new Set([...chatAgents.map((agent) => agent.key), ...counts.keys()]);
     if (agentFilter !== null) keys.add(agentFilter);
     return [...keys]
       .map((key) => ({ key, name: agentByKey.get(key)?.name || key, count: counts.get(key) ?? 0 }))
-      .sort((a, b) => a.name.localeCompare(b.name, "zh-CN"));
+      .sort((a, b) => a.name.localeCompare(b.name, "en"));
   }, [convs, chatAgents, agentByKey, agentFilter]);
   const conversationCountLabel =
     agentFilter === null
@@ -1389,8 +1286,6 @@ export default function ChatPage() {
         );
       }
       setBulkDeleteOpen(false);
-      // Fully successful → return to the clean list; keep selection mode on if
-      // some failed so the user can retry the remaining ones.
       if (failed.length === 0) setSelectionMode(false);
       void reloadConvs();
     } catch (error) {
@@ -1445,7 +1340,7 @@ export default function ChatPage() {
       className="flex h-[calc(100svh-3rem)] min-w-0 flex-col overflow-hidden p-3 sm:p-4 md:h-[calc(100svh-4rem)] md:p-6"
     >
       <div className="grid min-h-0 min-w-0 flex-1 grid-cols-1 grid-rows-[minmax(10rem,15rem)_minmax(0,1fr)] gap-3 md:grid-cols-[18rem_minmax(0,1fr)] md:grid-rows-[minmax(0,1fr)] md:gap-4">
-        {/* left: conversation list */}
+        { }
         <div className="bg-card flex flex-col overflow-hidden rounded-lg border">
           <div className="flex flex-col gap-2 border-b p-2">
             <Button size="sm" className="w-full" onClick={() => selectConversation(null)}>
@@ -1602,7 +1497,7 @@ export default function ChatPage() {
           </ScrollArea>
         </div>
 
-        {/* right: chat view */}
+        { }
         <div className="bg-card flex min-w-0 flex-col overflow-hidden rounded-lg border">
           {selected ? (
             <ChatView
@@ -1624,9 +1519,6 @@ export default function ChatPage() {
               profiles={profiles}
               onStarted={(c, pending) => {
                 if (agentFilter !== null && agentFilter !== c.agent_key) changeAgentFilter(null);
-                // Insert the new conversation immediately so `selected` resolves to
-                // it on this render (switching to ChatView right away, before the
-                // async reloadConvs lands); reloadConvs then reconciles titles etc.
                 if (pending) setPendingByConv((p) => ({ ...p, [c.id]: pending }));
                 setConvs((prev) => {
                   if (prev.some((item) => item.id === c.id)) return prev;

@@ -39,14 +39,12 @@ import type {
   Tool,
 } from "@/lib/types";
 
-// fmtTokens 把 token 数压成紧凑写法(1.2k / 3.4M),用于审批用量统计。
 function fmtTokens(n: number): string {
   if (n >= 1_000_000) return (n / 1_000_000).toFixed(1) + "M";
   if (n >= 1000) return (n / 1000).toFixed(1) + "k";
   return String(n);
 }
 
-// JudgeStat 是一块统计数字(标签 + 数值)。
 function JudgeStat({ label, value }: { label: string; value: string }) {
   return (
     <div className="rounded-lg border bg-muted/20 px-3 py-2">
@@ -56,7 +54,6 @@ function JudgeStat({ label, value }: { label: string; value: string }) {
   );
 }
 
-// JudgeSparkbars 用纯 div 画近 N 天每日消耗(输入+输出)的迷你柱图,免图表库依赖。
 function JudgeSparkbars({ daily }: { daily: JudgeDayUsage[] }) {
   const { ui } = useUITranslation();
 
@@ -79,11 +76,7 @@ function JudgeSparkbars({ daily }: { daily: JudgeDayUsage[] }) {
   );
 }
 
-// ---- tool scope ----
 
-// SDK tools are intentionally not seeded into the DB (they apply to every agent
-// and have no per-agent binding). We hardcode them here so they still appear in
-// the scope dialog.
 function sdkTool(key: string, description: string): Tool {
   return { key, system: true, description, schema: {}, agents: [], enabled: true, kind: "builtin" };
 }
@@ -123,7 +116,7 @@ function groupTools(dbTools: Tool[], ui: UITranslate) {
   const sys: Tool[] = [],
     custom: Tool[] = [];
   for (const t of dbTools) {
-    if (SDK_KEYS.has(t.key)) continue; // already covered by hardcoded groups
+    if (SDK_KEYS.has(t.key)) continue;
     if (t.system) sys.push(t);
     else custom.push(t);
   }
@@ -135,7 +128,6 @@ function groupTools(dbTools: Tool[], ui: UITranslate) {
   ].filter((g) => g.tools.length > 0);
 }
 
-// ---- form state ----
 
 type RuleForm = {
   name: string;
@@ -165,7 +157,6 @@ const defaultForm = (): RuleForm => ({
   timeout_action: "deny",
 });
 
-// ---- small components ----
 
 function ActionBadge({ action }: { action: InterceptAction }) {
   const { ui } = useUITranslation();
@@ -188,9 +179,8 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
   );
 }
 
-// ---- LLM fallback judge card ----
 
-const FOLLOW_ACTIVE = "0"; // profile_id 0 = 跟随激活/默认配置
+const FOLLOW_ACTIVE = "0";
 
 const defaultJudge = (): JudgeConfig => ({
   enabled: false,
@@ -216,12 +206,10 @@ function JudgeCard() {
   const [usage, setUsage] = React.useState<JudgeUsage | null>(null);
   const [testing, setTesting] = React.useState(false);
 
-  // 审批用量统计:失败不打断配置页,仅在开启时拉取。
   const loadUsage = React.useCallback(async () => {
     try {
       setUsage(await api.interceptJudgeUsage(30));
     } catch {
-      // 忽略:统计不可用不应影响配置编辑
     }
   }, []);
 
@@ -242,7 +230,6 @@ function JudgeCard() {
     load();
   }, [load]);
 
-  // 开启后(含初次加载把开关读为 true 时)拉取审批用量统计。
   React.useEffect(() => {
     if (cfg.enabled) loadUsage();
   }, [cfg.enabled, loadUsage]);
@@ -289,7 +276,7 @@ function JudgeCard() {
     try {
       await api.interceptSetJudgeConfig(cfg);
       toast.success(ui("screen.ddd87e53a9bf1f"));
-      await load(); // 回读:提示词若清空则回填内置模板
+      await load();
     } catch (e) {
       toast.error(ui("screen.84bd3b614686b6") + (e as Error).message);
     } finally {
@@ -298,7 +285,6 @@ function JudgeCard() {
   }
 
   async function restorePrompt() {
-    // 清空提示词并保存 → 服务端下次返回内置模板全文,回填到输入框。
     setSaving(true);
     try {
       await api.interceptSetJudgeConfig({ ...cfg, prompt: "" });
@@ -314,7 +300,7 @@ function JudgeCard() {
 
   return (
     <div className="space-y-4">
-      {/* 启用开关 —— 独立高亮条 */}
+      { }
       <div
         className={`flex items-center justify-between gap-3 rounded-lg border px-4 py-3 ${
           cfg.enabled ? "border-violet-400/50 bg-violet-50/40 dark:bg-violet-950/20" : "bg-muted/40"
@@ -341,7 +327,7 @@ function JudgeCard() {
         </div>
       </div>
 
-      {/* 审批 Token 用量统计(全局累计,独立于各模型配置) */}
+      { }
       {cfg.enabled && usage && (
         <Card>
           <CardContent className="p-4">
@@ -375,7 +361,7 @@ function JudgeCard() {
 
       {cfg.enabled && (
         <div className="grid gap-4 lg:grid-cols-5">
-          {/* 左:提示词编辑器(直接展开,主区域) */}
+          { }
           <Card className="lg:col-span-3">
             <CardContent className="flex min-h-0 flex-1 flex-col gap-2 p-4">
               <div className="flex items-center justify-between">
@@ -400,7 +386,7 @@ function JudgeCard() {
             </CardContent>
           </Card>
 
-          {/* 右:判定参数(设置栏) */}
+          { }
           <Card className="lg:col-span-2">
             <CardContent className="space-y-5 p-4">
               <div className="space-y-4">
@@ -581,7 +567,6 @@ function JudgeCard() {
   );
 }
 
-// ---- page ----
 
 export default function InterceptPage() {
   const { ui, liveUI } = useUITranslation();
@@ -593,24 +578,21 @@ export default function InterceptPage() {
   const [form, setForm] = React.useState<RuleForm>(defaultForm());
   const [saving, setSaving] = React.useState(false);
   const [regexErr, setRegexErr] = React.useState("");
-  const [regexWarn, setRegexWarn] = React.useState(false); // true = JS 无法解析但可能是合法 Go 语法
+  const [regexWarn, setRegexWarn] = React.useState(false);
 
-  // ---- tool scope dialog ----
   const [scopeOpen, setScopeOpen] = React.useState(false);
   const [allTools, setAllTools] = React.useState<Tool[]>([]);
   const [enabledTools, setEnabledTools] = React.useState<Set<string>>(new Set());
   const [scopeLoading, setScopeLoading] = React.useState(false);
   const [scopeSaving, setScopeSaving] = React.useState(false);
-  const [scopeTools, setScopeTools] = React.useState<string[]>([]); // 页头信息条:当前进入拦截的工具
+  const [scopeTools, setScopeTools] = React.useState<string[]>([]);
 
-  // ---- data ----
 
   const loadScope = React.useCallback(async () => {
     try {
       const cfg = await api.interceptGetToolConfig();
       setScopeTools(cfg.enabled_tools);
     } catch {
-      // 信息条非关键,失败静默
     }
   }, []);
 
@@ -641,14 +623,11 @@ export default function InterceptPage() {
       setRegexErr("");
       setRegexWarn(false);
     } catch {
-      // JS RegExp 不支持 Go RE2 扩展语法（如 (?i) 内联 flag）。
-      // 这里只是预览校验失败，不代表 Go 端无效；交给服务端最终验证。
       setRegexErr("");
       setRegexWarn(true);
     }
   }, [form.pattern, form.match_type]);
 
-  // ---- rule handlers ----
 
   function set(patch: Partial<RuleForm>) {
     setForm((f) => ({ ...f, ...patch }));
@@ -730,7 +709,6 @@ export default function InterceptPage() {
     }
   }
 
-  // ---- scope handlers ----
 
   async function openScope() {
     setScopeOpen(true);
@@ -771,11 +749,10 @@ export default function InterceptPage() {
 
   const toolGroups = React.useMemo(() => groupTools(allTools, ui), [allTools, ui]);
 
-  // ---- render ----
 
   return (
     <div className="flex flex-1 flex-col gap-5 p-6">
-      {/* ---- header ---- */}
+      { }
       <div className="flex items-center gap-2.5">
         <ShieldAlertIcon className="h-5 w-5 shrink-0" />
         <div>
@@ -784,7 +761,7 @@ export default function InterceptPage() {
         </div>
       </div>
 
-      {/* ---- 拦截范围信息条（规则匹配与模型兜底共用：不在范围内的工具两者都不介入）---- */}
+      { }
       <div
         className={`flex items-center justify-between gap-3 rounded-lg border px-4 py-2.5 ${
           scopeTools.length === 0 ? "border-amber-400/60 bg-amber-50/50 dark:bg-amber-950/20" : "bg-muted/40"
@@ -823,7 +800,7 @@ export default function InterceptPage() {
           <TabsTrigger value="judge">{ui("screen.8cbcf741e727db")}</TabsTrigger>
         </TabsList>
 
-        {/* ---- tab: 拦截规则 ---- */}
+        { }
         <TabsContent value="rules" className="mt-4 flex flex-col gap-4">
           <div className="flex items-center justify-between gap-3">
             <p className="text-xs text-muted-foreground">{ui("screen.5a8998803f2d97")}</p>
@@ -914,13 +891,13 @@ export default function InterceptPage() {
           </Card>
         </TabsContent>
 
-        {/* ---- tab: 模型配置 ---- */}
+        { }
         <TabsContent value="judge" className="mt-4">
           <JudgeCard />
         </TabsContent>
       </Tabs>
 
-      {/* ---- editor sheet ---- */}
+      { }
       <Sheet open={open} onOpenChange={setOpen}>
         <SheetContent side="right" className="flex flex-col gap-0 p-0 sm:max-w-md">
           <SheetHeader className="border-b px-6 py-4">
@@ -1082,7 +1059,7 @@ export default function InterceptPage() {
         </SheetContent>
       </Sheet>
 
-      {/* ---- scope dialog ---- */}
+      { }
       <Dialog open={scopeOpen} onOpenChange={setScopeOpen}>
         <DialogContent
           className="sm:max-w-lg flex flex-col overflow-hidden p-0 gap-0"

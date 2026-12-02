@@ -47,9 +47,7 @@ import type {
 } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-// ── chart constants ───────────────────────────────────────────────────────────
 
-// ── helpers ──────────────────────────────────────────────────────────────────
 
 function fmtRel(ts: string | number | undefined, translate: TFunction): string {
   if (!ts) return "—";
@@ -133,7 +131,6 @@ function SystemResourceStatus({ metrics }: { metrics: SystemMetrics | null }) {
   );
 }
 
-// ── sub-components ────────────────────────────────────────────────────────────
 
 function LiveDot({ className }: { className?: string }) {
   return <span className={cn("inline-block size-1.5 shrink-0 animate-pulse rounded-full bg-blue-400", className)} />;
@@ -159,7 +156,6 @@ function SectionTitle({
   );
 }
 
-// ── page ─────────────────────────────────────────────────────────────────────
 
 export default function DashboardPage() {
   const { t: translate } = useLiveTranslation();
@@ -176,7 +172,6 @@ export default function DashboardPage() {
     service: translate("overview.asset.service"),
     endpoint: translate("overview.asset.endpoint"),
   };
-  // data state
   const [tasks, setTasks] = React.useState<Task[]>([]);
   const [findings, setFindings] = React.useState<Finding[]>([]);
   const [stats, setStats] = React.useState<Stats | null>(null);
@@ -202,7 +197,6 @@ export default function DashboardPage() {
         const next = await api.systemMetrics();
         if (alive) setSystemMetrics(next);
       } catch {
-        /* retry on the next interval */
       }
     };
     void load();
@@ -213,8 +207,6 @@ export default function DashboardPage() {
     };
   }, []);
 
-  // The task list is the most expensive dashboard source. Poll it independently
-  // so a large history cannot hold back every other dashboard panel.
   React.useEffect(() => {
     let alive = true;
     let loading = false;
@@ -231,7 +223,6 @@ export default function DashboardPage() {
           setTasks(tr.tasks);
         }
       } catch {
-        /* transient errors — next poll retries */
       } finally {
         loading = false;
       }
@@ -244,7 +235,6 @@ export default function DashboardPage() {
     };
   }, []);
 
-  // The remaining fast sources stay batched so one poll causes a single render.
   React.useEffect(() => {
     let alive = true;
     let loading = false;
@@ -270,7 +260,6 @@ export default function DashboardPage() {
         setTokens(tokens.total ?? null);
         setConvTokens(conversationTokens);
       } catch {
-        // Preserve stale data and retry on the next interval.
       } finally {
         loading = false;
       }
@@ -283,7 +272,6 @@ export default function DashboardPage() {
     };
   }, []);
 
-  // slow poll: traffic, assets, system-static (every 15s)
   React.useEffect(() => {
     let alive = true;
     const load = async () => {
@@ -308,7 +296,6 @@ export default function DashboardPage() {
         setLLMProfiles(profileList);
         setUsageStats(usage);
       } catch {
-        /* transient errors */
       }
     };
     void load();
@@ -319,7 +306,6 @@ export default function DashboardPage() {
     };
   }, []);
 
-  // ── derived ───────────────────────────────────────────────────────────────
 
   const tasksByStatus = React.useMemo(() => {
     const m: Record<string, number> = {};
@@ -359,7 +345,6 @@ export default function DashboardPage() {
 
   const totalAssets = React.useMemo(() => Object.values(assetCounts).reduce((a, b) => a + b, 0), [assetCounts]);
 
-  // asset type breakdown
   const assetByType = React.useMemo(() => {
     return Object.entries(assetCounts)
       .filter(([, n]) => n > 0)
@@ -369,7 +354,6 @@ export default function DashboardPage() {
 
   const assetMax = assetByType[0]?.[1] ?? 1;
 
-  // traffic status code breakdown
   const trafficByCodes = React.useMemo(() => {
     const m: Record<number, number> = {};
     for (const e of traffic) {
@@ -384,23 +368,16 @@ export default function DashboardPage() {
   const trafficMax = Math.max(...trafficByCodes.map((x) => x.n), 1);
   const recentTraffic = [...traffic].sort((a, b) => Date.parse(b.ts) - Date.parse(a.ts)).slice(0, 5);
 
-  // system
   const activeProfile = llmProfiles.find((p) => p.is_default);
   const enabledTools = tools.filter((t) => t.enabled);
   const pendingCount = pending.length;
 
-  // ── token stats per LLM profile ──────────────────────────────────────────
-  // tasks whose llm_profile_id is null/undefined used the active default profile
   const defaultProfileId = activeProfile ? Number(activeProfile.id) : null;
 
-  // 数据源开关：旧版 = activity（task.tokens + 会话），新版 = llm_usage 计量账本。
   const [tokenVersion, setTokenVersion] = React.useState<"old" | "new">("old");
-  // selected profile tab: "all" = 全部; number = specific profile id
   const [tokenTab, setTokenTab] = React.useState<number | null | "all">("all");
-  // day range for the daily bar chart
   const [tokenDays, setTokenDays] = React.useState<7 | 30 | 90 | 180 | 365>(30);
 
-  // profile 名 → id，用于把 llm_usage 的 profile_name 映射到现有 profile 分栏。
   const profileIdByName = React.useMemo(() => {
     const m = new Map<string, number>();
     for (const p of llmProfiles) m.set(p.name, Number(p.id));
@@ -409,7 +386,6 @@ export default function DashboardPage() {
 
   type Bucket = { input: number; output: number; cacheRead: number; cacheWrite: number; taskCount: number };
 
-  // 旧版：按 profile 归桶（来自 activity 的 task.tokens + 会话用量）。
   const tokenByProfileOld = React.useMemo<Map<number | null, Bucket>>(() => {
     const m = new Map<number | null, Bucket>();
     const fold = (key: number | null, inp: number, out: number, cr: number, cw: number, addTask: boolean) => {
@@ -445,11 +421,9 @@ export default function DashboardPage() {
     return m;
   }, [tasks, convTokens, defaultProfileId]);
 
-  // 新版：按 profile 归桶（来自 llm_usage 全局聚合，逐次调用精确）。
   const tokenByProfileNew = React.useMemo<Map<number | null, Bucket>>(() => {
     const m = new Map<number | null, Bucket>();
     for (const p of usageStats?.by_profile ?? []) {
-      // 未匹配到现有 profile（改名/删除/空名）→ 落到默认桶，仍计入「全部」。
       const key = profileIdByName.get(p.profile_name) ?? defaultProfileId;
       const prev = m.get(key) ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, taskCount: 0 };
       m.set(key, {
@@ -487,7 +461,6 @@ export default function DashboardPage() {
       : { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, taskCount: 0 };
   }, [tokenTab, tokenByProfile]);
 
-  // 旧版每日：把任务/会话的总量按其创建日期归桶（近似，非真实每日消耗）。
   const dailyTokenDataOld = React.useMemo(() => {
     const now = new Date();
     now.setDate(now.getDate() - tokenDays);
@@ -514,7 +487,6 @@ export default function DashboardPage() {
     return [...m.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([date, v]) => ({ date: date.slice(5), ...v }));
   }, [tasks, convTokens, tokenDays, tokenTab, defaultProfileId]);
 
-  // 新版每日：来自 llm_usage 的真实每日消耗（ts 是实际调用时刻）。
   const dailyTokenDataNew = React.useMemo(() => {
     const now = new Date();
     now.setDate(now.getDate() - tokenDays);
@@ -535,7 +507,6 @@ export default function DashboardPage() {
 
   const dailyTokenData = tokenVersion === "new" ? dailyTokenDataNew : dailyTokenDataOld;
 
-  // activity kind label
   function kindLabel(a: Activity): string {
     if (a.kind === "tool_use") return a.tool ?? "tool_use";
     if (a.kind === "tool_result") return "tool_result";
@@ -554,11 +525,10 @@ export default function DashboardPage() {
     return "bg-blue-500/10 text-blue-400 border-blue-500/20";
   }
 
-  // ── render ────────────────────────────────────────────────────────────────
 
   return (
     <div className="flex flex-1 flex-col gap-4 pb-6">
-      {/* ── Header ── */}
+      { }
       <div>
         <div className="flex items-center gap-6">
           <div>
@@ -569,9 +539,9 @@ export default function DashboardPage() {
         </div>
       </div>
 
-      {/* ── Row 1: 5 stat cards ── */}
+      { }
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-        {/* 活跃任务 */}
+        { }
         <Card className="gap-1">
           <CardHeader className="pb-0">
             <div className="flex items-center gap-1.5 text-[10px] text-muted-foreground">
@@ -603,7 +573,7 @@ export default function DashboardPage() {
           </CardContent>
         </Card>
 
-        {/* 确认发现 */}
+        { }
         <Card className="gap-1">
           <CardHeader className="pb-0">
             <div className="flex items-center gap-1.5 text-[10px] text-muted-foreground">
@@ -628,7 +598,7 @@ export default function DashboardPage() {
           </CardContent>
         </Card>
 
-        {/* 资产节点 */}
+        { }
         <Card className="gap-1">
           <CardHeader className="pb-0">
             <div className="flex items-center gap-1.5 text-[10px] text-muted-foreground">
@@ -642,7 +612,7 @@ export default function DashboardPage() {
           </CardContent>
         </Card>
 
-        {/* 流量交互 */}
+        { }
         <Card className="gap-1">
           <CardHeader className="pb-0">
             <div className="flex items-center gap-1.5 text-[10px] text-muted-foreground">
@@ -663,7 +633,7 @@ export default function DashboardPage() {
           </CardContent>
         </Card>
 
-        {/* LLM 用量 */}
+        { }
         <Card className="gap-1">
           <CardHeader className="pb-0">
             <div className="flex items-center gap-1.5 text-[10px] text-muted-foreground">
@@ -684,14 +654,14 @@ export default function DashboardPage() {
         </Card>
       </div>
 
-      {/* ── Row 2: LLM Token 消耗 ── */}
+      { }
       <Card className="p-4">
-        {/* Header */}
+        { }
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 text-xs font-semibold">
             <ZapIcon className="size-3.5 text-muted-foreground" />
             {translate("overview.llmTokens")}
-            {/* 数据源开关：旧版=activity 统计（含历史任务），新版=llm_usage 计量账本（更准，仅覆盖启用后） */}
+            { }
             <div className="ml-1 flex gap-0.5 rounded-md border bg-muted/30 p-0.5">
               {(
                 [
@@ -721,7 +691,7 @@ export default function DashboardPage() {
               {tokenVersion === "new" ? "llm_usage" : "activity"}
             </span>
           </div>
-          {/* Profile tabs */}
+          { }
           <div className="flex flex-wrap items-center gap-1">
             <button
               type="button"
@@ -771,11 +741,11 @@ export default function DashboardPage() {
           </div>
         </div>
 
-        {/* Body: metrics left + bar chart right */}
+        { }
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-[220px_1fr]">
-          {/* Left: key metrics */}
+          { }
           <div className="flex flex-col gap-4">
-            {/* Total */}
+            { }
             <div>
               <div className="text-[10px] text-muted-foreground">{translate("overview.totalTokens")}</div>
               <div className="mt-0.5 text-3xl font-bold tabular-nums tracking-tight">
@@ -786,10 +756,9 @@ export default function DashboardPage() {
               </div>
             </div>
 
-            {/* Per-type bars */}
+            { }
             <div className="space-y-3">
               {(() => {
-                // input 已含缓存；拆成不重叠三段：未命中输入 + 缓存命中 + 输出 = 总量。
                 const total = displayedTokens.input + displayedTokens.output;
                 return [
                   {
@@ -830,9 +799,8 @@ export default function DashboardPage() {
               })()}
             </div>
 
-            {/* Cache hit rate */}
+            { }
             {(() => {
-              // input 已含缓存 → 命中率 = 缓存命中 / 总输入。
               const denominator = displayedTokens.input;
               const hitPct = denominator > 0 ? Math.round((displayedTokens.cacheRead / denominator) * 100) : 0;
               return (
@@ -848,7 +816,7 @@ export default function DashboardPage() {
             })()}
           </div>
 
-          {/* Right: daily bar chart */}
+          { }
           <div className="flex min-h-0 flex-col">
             <div className="mb-2 flex items-center justify-between">
               <div className="flex gap-3 text-[9px] text-muted-foreground">
@@ -942,9 +910,9 @@ export default function DashboardPage() {
         </div>
       </Card>
 
-      {/* ── Row 3: 活动流 | 发现 ── */}
+      { }
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-        {/* 活动流 */}
+        { }
         <Card className="p-4">
           <div className="mb-3 flex items-center justify-between">
             <div className="flex items-center gap-1.5 text-xs font-semibold">
@@ -1011,7 +979,7 @@ export default function DashboardPage() {
           </div>
         </Card>
 
-        {/* 发现 */}
+        { }
         <Card className="p-4">
           <div className="mb-3 flex items-center justify-between">
             <div className="flex items-center gap-1.5 text-xs font-semibold">
@@ -1061,7 +1029,7 @@ export default function DashboardPage() {
         </Card>
       </div>
 
-      {/* ── Row 4: 任务表格 ── */}
+      { }
       <Card className="overflow-hidden p-0">
         <div className="flex items-center justify-between border-b px-4 py-3">
           <div className="flex items-center gap-1.5 text-xs font-semibold">
@@ -1165,9 +1133,9 @@ export default function DashboardPage() {
         </table>
       </Card>
 
-      {/* ── Row 5: 资产分布 | 流量状态码 | 拦截 & 待审批 ── */}
+      { }
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
-        {/* 资产分布 */}
+        { }
         <Card className="p-4">
           <SectionTitle icon={NetworkIcon} sub={translate("overview.byType")}>
             {translate("overview.assetDistribution")}
@@ -1199,13 +1167,13 @@ export default function DashboardPage() {
           </div>
         </Card>
 
-        {/* 流量状态码 */}
+        { }
         <Card className="p-4">
           <SectionTitle icon={ActivityIcon} sub={translate("overview.requestCount", { count: traffic.length })}>
             {translate("overview.trafficStatusCodes")}
           </SectionTitle>
 
-          {/* bar chart */}
+          { }
           {trafficByCodes.length === 0 ? (
             <div className="py-6 text-center text-xs text-muted-foreground">{translate("overview.emptyTraffic")}</div>
           ) : (
@@ -1251,7 +1219,7 @@ export default function DashboardPage() {
           )}
         </Card>
 
-        {/* 系统状态 & 待审批 */}
+        { }
         <Card className="p-4">
           <SectionTitle icon={ShieldCheckIcon}>{translate("overview.systemStatus")}</SectionTitle>
 
@@ -1294,7 +1262,7 @@ export default function DashboardPage() {
             )}
           </div>
 
-          {/* pending approvals */}
+          { }
           {pendingCount > 0 && (
             <div className="mt-3">
               <div className="mb-1.5 text-[10px] font-medium text-amber-400">

@@ -9,7 +9,6 @@ export function scheduleDisplay(translate: TFunction, locale: string) {
   const formatTime = (value?: string) => (value ? new Date(value).toLocaleString(locale) : "—");
   const formatDateValue = (value?: string) => {
     if (!value) return translate("schedule.notSet");
-    // Format date-only values without UTC conversion (which can change the day).
     const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
     if (!match) return value;
     return new Intl.DateTimeFormat(locale, { year: "numeric", month: "long", day: "numeric" }).format(

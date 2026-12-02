@@ -48,8 +48,6 @@ export function RetestsTab({ taskId }: { taskId: string }) {
     setPage(1);
   }, [severity, query]);
 
-  // Only this task's own findings, including those without graph nodes.
-  // Fetch history only for the selection, and wait for each poll to finish.
   React.useEffect(() => {
     let disposed = false;
     let timer: ReturnType<typeof setTimeout>;
@@ -80,7 +78,7 @@ export function RetestsTab({ taskId }: { taskId: string }) {
         if (!disposed) timer = setTimeout(() => void load(), 3000);
       }
     }
-    void refreshVersion; // Refresh triage immediately after a retest completes.
+    void refreshVersion;
     void load();
     return () => {
       disposed = true;

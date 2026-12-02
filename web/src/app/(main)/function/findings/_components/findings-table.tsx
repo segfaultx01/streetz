@@ -68,7 +68,6 @@ export const FINDING_STATUSES: FindingStatus[] = [
 
 export const UNASSIGNED_TASK = "__unassigned__";
 
-// 行内编辑缓冲:当前展开行的名称/类别/严重等级/备注。
 export interface FindingEdit {
   name: string;
   vulnclass: string;
@@ -84,9 +83,6 @@ function isStructuredReproductionReport(report: string) {
   );
 }
 
-// Exploration node ids are only unique inside a task. Prefer the persisted
-// finding id and otherwise namespace the node id by task so editing one group
-// cannot update a similarly-named node in another expanded group.
 export function findingRowKey(finding: Finding): string {
   if (finding.finding_id) return `finding:${finding.finding_id}`;
   return `node:${finding.task_id ?? UNASSIGNED_TASK}:${finding.id}`;
@@ -116,7 +112,6 @@ interface FindingsTableProps {
   selectedIds: Set<string>;
   onToggleSelected: (id: string, checked: boolean) => void;
   onToggleSelectedPage: (ids: string[], checked: boolean) => void;
-  /** 当前展开行的 findingRowKey;null = 全部收起。 */
   expandedKey: string | null;
   onToggleRow: (finding: Finding) => void;
   reports: Record<string, FindingReport>;
@@ -129,12 +124,9 @@ interface FindingsTableProps {
   activeRetests: Record<string, ActiveFindingRetest>;
   onDeepen: (finding: Finding) => void;
   onDelete: (finding: Finding) => void;
-  /** 全选框的无障碍标签,平铺视图与分组视图措辞不同。 */
   selectAllLabel?: string;
 }
 
-// FindingsTable 是发现列表的表格主体,平铺视图与按任务分组视图共用同一份行渲染
-// (勾选 / 行内展开 / 行内改名与改状态 / 复测 / 深入 / 删除),差异只在外层容器与分页。
 export function FindingsTable({
   items,
   caseRows,
@@ -194,7 +186,6 @@ export function FindingsTable({
   };
 
   return (
-    /* 固定列宽保证展开内容不撑开表格；窄屏只在表格内部横向滚动。 */
     <Table className="min-w-[60rem] table-fixed">
       {hideHeader ? (
         <colgroup>
@@ -405,11 +396,10 @@ export function FindingsTable({
               </TableRow>
               {open && (
                 <TableRow className="hover:bg-transparent">
-                  {/* whitespace-normal 覆盖 TableCell 默认的 nowrap,否则展开区文字
-                      被强制单行、直接溢出单元格。 */}
+                  { }
                   <TableCell colSpan={COLUMN_COUNT} className="bg-muted/30 whitespace-normal">
                     <div className="flex flex-col gap-2 px-2 py-1">
-                      {/* 行内编辑:名称/类别/严重等级,可改并保存(仅独立 finding 行)。 */}
+                      { }
                       {f.finding_id && edit && (
                         <div className="flex flex-wrap items-end gap-3 rounded-md border bg-background px-3 py-2.5">
                           <div className="flex min-w-[12rem] flex-1 flex-col gap-1">
@@ -484,7 +474,7 @@ export function FindingsTable({
                         {f.evidence}
                       </pre>
 
-                      {/* 旧版详细报告保留；新版合并报告在详情页按概览/步骤/根因/修复展示。 */}
+                      { }
                       {f.finding_id && !isStructuredReproductionReport(reports[rowKey]?.text ?? "") && (
                         <div className="flex flex-col gap-1.5">
                           <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
@@ -510,9 +500,6 @@ export function FindingsTable({
                             if (!rep.text.trim())
                               return <p className="text-xs text-muted-foreground">{ui("screen.6283d9ab225878")}</p>;
                             return (
-                              // break-words 会继承到段落/列表,pre 另加
-                              // whitespace-pre-wrap 让代码块也换行——否则长代码行/长 URL
-                              // 会撑宽 colSpan 单元格,把整张表挤出横向滚动条。
                               <div className="min-w-0 break-words rounded-md border bg-background px-3 py-2 [&_pre]:whitespace-pre-wrap">
                                 <Markdown text={rep.text} />
                               </div>
@@ -539,8 +526,6 @@ export function FindingsTable({
   );
 }
 
-// Ordinary reports and merged folders share one asset presentation, including
-// truncation and overflow counts, so labels align in every table view.
 function FindingAssetLabels({
   assets = [],
   totalCount = assets.length,
@@ -567,8 +552,6 @@ function FindingAssetLabels({
   );
 }
 
-// Folder summaries occupy the same columns as the current view's ordinary rows.
-// Expanded members reuse those rows without a second heading or column header.
 function FindingFolderTableRows({
   row,
   shared,
@@ -581,7 +564,6 @@ function FindingFolderTableRows({
   const [open, setOpen] = React.useState(false);
   const group = row.case;
   if (!group) return null;
-  // Match the current table's ordinary rows, which display the task description.
   const taskLabel = row.task_description;
   const assets = row.assets ?? [];
   const assetCount = row.asset_count ?? assets.length;

@@ -64,7 +64,6 @@ function tryFormatJSON(s: string): string {
   }
 }
 
-// 复制当前框内文本的小按钮。复制成功后短暂显示对勾。text 为空/仅占位符时禁用。
 function CopyButton({ text }: { text: string }) {
   const { ui } = useUITranslation();
 
@@ -83,7 +82,6 @@ function CopyButton({ text }: { text: string }) {
     try {
       await navigator.clipboard.writeText(text);
     } catch {
-      // navigator.clipboard 在非安全上下文(如 http 局域网)不可用，回退到 execCommand。
       const ta = document.createElement("textarea");
       ta.value = text;
       ta.style.position = "fixed";
@@ -93,7 +91,6 @@ function CopyButton({ text }: { text: string }) {
       try {
         document.execCommand("copy");
       } catch {
-        /* 忽略：不支持则静默 */
       }
       document.body.removeChild(ta);
     }
@@ -131,37 +128,27 @@ export default function LLMRecordsPage() {
   const [total, setTotal] = React.useState(0);
   const [loading, setLoading] = React.useState(false);
 
-  // Recording on/off toggle (settings.llm_record; default off). When off the
-  // backend records nothing.
   const [recEnabled, setRecEnabled] = React.useState(false);
   const [recBusy, setRecBusy] = React.useState(false);
 
-  // Inline detail panel (Burp-style split, not a dialog)
   const [selected, setSelected] = React.useState<LLMRecordItem | null>(null);
   const [detail, setDetail] = React.useState<LLMRecordDetail | null>(null);
   const [detailLoading, setDetailLoading] = React.useState(false);
-  // 归一化视图 / HTTP 原文视图。原文是排查 provider 侧问题的唯一依据：归一化视图
-  // 不含工具 schema，响应里也没有 tool_use 块。
   const [rawView, setRawView] = React.useState(false);
 
   const hasRaw = !!(detail?.raw_request || detail?.raw_response);
-  // 开关保持用户选择，但切到一条无原文的旧记录时自动落回解析视图，而不是显示空白。
   const showRaw = rawView && hasRaw;
-  // 原文请求体是 JSON，pretty-print 只改排版不改语义，便于阅读；原文响应是 SSE
-  // 帧，tryFormatJSON 解析失败会原样返回，故两边共用一个函数即可。
   const reqText = showRaw
     ? detail?.raw_request && tryFormatJSON(detail.raw_request)
     : detail?.request_body && tryFormatJSON(detail.request_body);
   const respText = showRaw ? detail?.raw_response : detail?.response_body && tryFormatJSON(detail.response_body);
 
-  // Per-task delete (task picker + confirm dialog)
   const [tasks, setTasks] = React.useState<LLMTask[]>([]);
   const [pickedTask, setPickedTask] = React.useState("");
   const [deleteOpen, setDeleteOpen] = React.useState(false);
   const [deleting, setDeleting] = React.useState(false);
-  const [reloadTick, setReloadTick] = React.useState(0); // manual refetch trigger
+  const [reloadTick, setReloadTick] = React.useState(0);
 
-  // Load recording toggle state on mount.
   React.useEffect(() => {
     let alive = true;
     api
@@ -177,29 +164,26 @@ export default function LLMRecordsPage() {
 
   const toggleRecording = async (on: boolean) => {
     setRecBusy(true);
-    setRecEnabled(on); // optimistic
+    setRecEnabled(on);
     try {
       const s = await api.setSettings({ llm_record: on });
       setRecEnabled(!!s.llm_record);
     } catch {
-      setRecEnabled(!on); // revert on failure
+      setRecEnabled(!on);
     } finally {
       setRecBusy(false);
     }
   };
 
-  // Debounce session filter.
   React.useEffect(() => {
     const t = setTimeout(() => setSessionQ(session.trim()), 300);
     return () => clearTimeout(t);
   }, [session]);
 
-  // Reset page on filter change.
   React.useEffect(() => {
     setPage(0);
   }, [sessionQ, model, size, pickedTask]);
 
-  // Load list.
   React.useEffect(() => {
     let alive = true;
     setLoading(true);
@@ -229,7 +213,6 @@ export default function LLMRecordsPage() {
     };
   }, [page, size, sessionQ, model, pickedTask, reloadTick]);
 
-  // Delete every LLM record for the picked task, then refetch.
   const confirmDelete = () => {
     setDeleting(true);
     api
@@ -246,7 +229,6 @@ export default function LLMRecordsPage() {
       .finally(() => setDeleting(false));
   };
 
-  // Lazy-load full request/response when a row is selected.
   React.useEffect(() => {
     if (!selected) {
       setDetail(null);
@@ -275,7 +257,7 @@ export default function LLMRecordsPage() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-4">
-      {/* Header */}
+      { }
       <div className="flex items-center justify-between gap-4">
         <div className="flex items-center gap-2">
           <RadioIcon className="h-5 w-5 text-muted-foreground" />
@@ -284,7 +266,7 @@ export default function LLMRecordsPage() {
         </div>
       </div>
 
-      {/* Toolbar */}
+      { }
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative max-w-sm flex-1">
           <SearchIcon className="absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
@@ -343,7 +325,7 @@ export default function LLMRecordsPage() {
           </SelectContent>
         </Select>
 
-        {/* Recording on/off — off means no LLM calls are recorded */}
+        { }
         <div className="flex items-center gap-2 rounded-md border px-2.5 py-1">
           <Switch
             id="llm-rec-toggle"
@@ -391,7 +373,7 @@ export default function LLMRecordsPage() {
         </div>
       </div>
 
-      {/* History table + inline detail (Burp-style split) */}
+      { }
       <div className="flex h-[calc(100vh-13rem)] min-h-0 flex-col gap-3">
         <Card className="flex min-h-0 flex-1 flex-col overflow-hidden py-0">
           <div className="min-h-0 flex-1 overflow-auto">
@@ -474,10 +456,10 @@ export default function LLMRecordsPage() {
           </div>
         </Card>
 
-        {/* Inline detail panel */}
+        { }
         {selected && (
           <Card className="flex h-[42%] min-h-0 flex-col overflow-hidden py-0">
-            {/* Detail header */}
+            { }
             <div className="flex items-center gap-2 border-b px-3 py-2">
               <Badge variant="outline" className="text-xs font-mono">
                 #{selected.id}
@@ -507,8 +489,7 @@ export default function LLMRecordsPage() {
                   Error
                 </Badge>
               )}
-              {/* 原文视图开关。旧记录没有原文，此时禁用而非静默回退，避免看着像
-                  「原文与解析一致」。 */}
+              { }
               <Button
                 variant={showRaw ? "secondary" : "ghost"}
                 size="sm"
@@ -523,7 +504,7 @@ export default function LLMRecordsPage() {
                 <XIcon />
               </Button>
             </div>
-            {/* Request / Response split */}
+            { }
             <div className="grid min-h-0 flex-1 grid-cols-2 divide-x">
               <div className="flex min-h-0 min-w-0 flex-col">
                 <div className="flex items-center gap-2 border-b py-0.5 pr-1.5 pl-3 text-[11px] font-medium text-muted-foreground">

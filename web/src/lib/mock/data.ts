@@ -1,7 +1,3 @@
-// Rich mock dataset for the Vercel demo (NEXT_PUBLIC_MOCK=1). Shapes track the
-// current backend contract in lib/api.ts + lib/types.ts. All data is static and
-// self-consistent (one company "Acme", a few tasks, findings, exploration graph,
-// sessions/activity, traffic, agents, etc.) so every page looks populated.
 
 import type {
   Activity,
@@ -45,9 +41,8 @@ import type {
   TrafficResp,
 } from "@/lib/types";
 
-const T = (iso: string) => iso; // readability helper for timestamps
+const T = (iso: string) => iso;
 
-// ── Tasks ──────────────────────────────────────────────────────────────────
 export const ACTIVE_TASK = "t-acme-web";
 
 export const tasks: Task[] = [
@@ -229,7 +224,6 @@ const grandTotal: TokenTotal = tasks.reduce(
   { input_tokens: 0, output_tokens: 0, cache_read_tokens: 0, cache_write_tokens: 0 },
 );
 
-// ── Stats ──────────────────────────────────────────────────────────────────
 export function stats(
   taskId?: string,
   state: { tasks?: readonly Task[]; findings?: readonly Finding[]; activeTask?: string } = {},
@@ -261,7 +255,6 @@ export function stats(
   };
 }
 
-// ── Company + Assets (new unified model) ─────────────────────────────────────
 export const companies: Company[] = [
   {
     id: 1,
@@ -492,7 +485,6 @@ export const assets: Asset[] = [
     params: [{ name: "q", in: "query" }],
     last_seen: T("2026-07-26T02:14:00Z"),
   },
-  // 内网资产（DMZ→内网横向发现）
   {
     id: 19,
     type: "ip",
@@ -593,9 +585,6 @@ export const assetCounts: Record<string, number> = assets.reduce<Record<string, 
   return m;
 }, {});
 
-// assetRef 把资产 id 变成 finding 上挂的资产引用(label 与后端 coverageNodeLabel
-// 的取值顺序一致:URL > 域名 > IP > 应用名)。「按资产」视图的树就是靠这些引用
-// 把发现挂到资产上的。
 function assetRef(id: number): FindingAsset {
   const asset = assets.find((candidate) => candidate.id === id);
   if (!asset) throw new Error(`mock assetRef: unknown asset ${id}`);
@@ -606,7 +595,6 @@ function assetRef(id: number): FindingAsset {
   };
 }
 
-// ── Findings ─────────────────────────────────────────────────────────────────
 export const findings: Finding[] = [
   {
     id: "f-1",
@@ -734,7 +722,6 @@ export const findings: Finding[] = [
     task_description: "shop.acme.com 支付与订单链路",
     ts: T("2026-07-23T15:00:00Z"),
   },
-  // ── 外网→内网纵深链路上的高危发现（active task）──
   {
     id: "f-11",
     vulnclass: "Hardcoded Credentials",
@@ -837,10 +824,6 @@ export const findings: Finding[] = [
   },
 ];
 
-// ── Exploration graph (active task) ──────────────────────────────────────────
-// 现行模型：根是 fact/state=origin（渲染为「起点」）；payload 为 JSON 字符串，
-// goal 取 text、其余取 summary。结构：根→目标(spawns)→意图(spawns)→事实/漏洞(yields)，
-// 漏洞→目标(proves)，提示→意图(derived_from)。
 const P = (o: Record<string, string>) => JSON.stringify(o);
 
 export const explorationGraph: { nodes: TaskNode[]; edges: Edge[] } = {
@@ -855,7 +838,6 @@ export const explorationGraph: { nodes: TaskNode[]; edges: Edge[] } = {
       ts: T("2026-07-24T09:12:00Z"),
     },
 
-    // ── 目标（由 goals agent 拆解，随发现逐步加码到内网靶标）──
     {
       id: "g1",
       type: "goal",
@@ -893,7 +875,6 @@ export const explorationGraph: { nodes: TaskNode[]; edges: Edge[] } = {
       ts: T("2026-07-25T20:00:00Z"),
     },
 
-    // ── 第 1 层 · 外网侦察 / 外部漏洞 ──
     {
       id: "i1",
       type: "intent",
@@ -949,7 +930,6 @@ export const explorationGraph: { nodes: TaskNode[]; edges: Edge[] } = {
       ts: T("2026-07-25T20:20:00Z"),
     },
 
-    // ── 第 2 层 · 突破 DMZ 建立立足点 ──
     {
       id: "i6",
       type: "intent",
@@ -978,7 +958,6 @@ export const explorationGraph: { nodes: TaskNode[]; edges: Edge[] } = {
       ts: T("2026-07-25T16:00:00Z"),
     },
 
-    // ── 第 3 层 · 内网横向纵深（多层测试）──
     {
       id: "i9",
       type: "intent",
@@ -1025,7 +1004,6 @@ export const explorationGraph: { nodes: TaskNode[]; edges: Edge[] } = {
       ts: T("2026-07-25T23:50:00Z"),
     },
 
-    // ── 事实 ──
     {
       id: "fa1",
       type: "fact",
@@ -1135,7 +1113,6 @@ export const explorationGraph: { nodes: TaskNode[]; edges: Edge[] } = {
       ts: T("2026-07-25T23:20:00Z"),
     },
 
-    // ── 漏洞 ──
     {
       id: "fi1",
       type: "finding",
@@ -1218,7 +1195,6 @@ export const explorationGraph: { nodes: TaskNode[]; edges: Edge[] } = {
       ts: T("2026-07-26T00:20:00Z"),
     },
 
-    // ── 提示（主 agent 注入）──
     {
       id: "h1",
       type: "hint",
@@ -1248,12 +1224,10 @@ export const explorationGraph: { nodes: TaskNode[]; edges: Edge[] } = {
     },
   ],
   edges: [
-    // 根 → 目标
     { src: "root", dst: "g1", rel: "spawns" },
     { src: "root", dst: "g2", rel: "spawns" },
     { src: "root", dst: "g3", rel: "spawns" },
     { src: "root", dst: "g4", rel: "spawns" },
-    // 目标 → 意图
     { src: "g1", dst: "i1", rel: "spawns" },
     { src: "g1", dst: "i2", rel: "spawns" },
     { src: "g1", dst: "i3", rel: "spawns" },
@@ -1268,7 +1242,6 @@ export const explorationGraph: { nodes: TaskNode[]; edges: Edge[] } = {
     { src: "g4", dst: "i11", rel: "spawns" },
     { src: "g4", dst: "i12", rel: "spawns" },
     { src: "g4", dst: "i13", rel: "spawns" },
-    // 意图 → 事实 / 漏洞（产出）
     { src: "i1", dst: "fa1", rel: "yields" },
     { src: "i4", dst: "fa2", rel: "yields" },
     { src: "i2", dst: "fi1", rel: "yields" },
@@ -1290,7 +1263,6 @@ export const explorationGraph: { nodes: TaskNode[]; edges: Edge[] } = {
     { src: "i12", dst: "fa10", rel: "yields" },
     { src: "i12", dst: "fiKerb", rel: "yields" },
     { src: "i13", dst: "fiDC", rel: "yields" },
-    // 事实 → 新意图（事实驱动的多层递进）
     { src: "fa3", dst: "i7", rel: "derived_from" },
     { src: "fa4", dst: "i8", rel: "derived_from" },
     { src: "fa4", dst: "i9", rel: "derived_from" },
@@ -1299,11 +1271,9 @@ export const explorationGraph: { nodes: TaskNode[]; edges: Edge[] } = {
     { src: "fa7", dst: "i12", rel: "derived_from" },
     { src: "fa9", dst: "i13", rel: "derived_from" },
     { src: "fa10", dst: "i13", rel: "derived_from" },
-    // 提示 → 意图
     { src: "h1", dst: "i2", rel: "derived_from" },
     { src: "h2", dst: "i11", rel: "derived_from" },
     { src: "h3", dst: "i10", rel: "derived_from" },
-    // 漏洞 → 证明目标达成
     { src: "fi1", dst: "g1", rel: "proves" },
     { src: "fiRce", dst: "g3", rel: "proves" },
     { src: "fiDC", dst: "g4", rel: "proves" },
@@ -1315,13 +1285,7 @@ export const frontier: TaskNode[] = explorationGraph.nodes.filter(
   (n) => n.type === "intent" && (n.state === "open" || n.state === "running"),
 );
 
-// ── Activity（执行过程）─────────────────────────────────────────────────────
-// 会话由 sessions-tab 从「意图」派生（session.id = intent.id），transcript = 匹配
-// intent_id 的活动流。planner=worker "planner"、主 agent=worker "mainagent"。
-// 每个 worker 会话含完整工具执行链（tool_use → tool_result → …→ result）。
 export const activity: Activity[] = [
-  // planner —— 每轮完整决策链：读态势 → 拉 worker 产出对照 → 判目标 → add_intent 派方向
-  // ── 第 0 轮 · 目标拆解与首批意图（2026-07-24 09:12）──
   { seq: 1000, worker: "planner", ts: T("2026-07-24T09:12:10Z"), kind: "round", summary: "第 0 轮 · 目标拆解" },
   {
     seq: 1001,
@@ -1382,7 +1346,6 @@ export const activity: Activity[] = [
       "本轮派生首批 4 条意图：i1 资产侦察、i2 后台口令、i4 注入、i5 API 越权。g1 走 i2、g2 走 i4/i5，双目标各有独立入口在推进。等 worker 产出事实后再据血缘加码。",
   },
 
-  // ── 第 1 轮 · 攻击面加码（2026-07-25 14:12）──
   { seq: 1100, worker: "planner", ts: T("2026-07-25T14:12:00Z"), kind: "round", summary: "第 1 轮 · 攻击面加码" },
   {
     seq: 1101,
@@ -1442,7 +1405,6 @@ export const activity: Activity[] = [
       "态势升级：源码 + 硬编码内网口令 + Fastjson RCE 构成一条全新突破路线。已请目标层登记 g3「从外网突破 DMZ，建立内网立足点」，派 i6（指纹/CVE 关联）、i7（触发 RCE）。DMZ 提权一步依赖 shell，记入待办下轮派。",
   },
 
-  // ── 第 2 轮 · 立足点已建，转内网（2026-07-25 20:25）──
   {
     seq: 1200,
     worker: "planner",
@@ -1525,7 +1487,6 @@ export const activity: Activity[] = [
       "g3 达成，攻击面从外网转入内网。已请登记 g4「内网横向，拿下内部靶标域控 DC01」，派 i9（主机发现）+ i10/i11/i12 三条并行横向。凭据复用直接锚在 faCreds 上——外网源码泄露的口令喂给内网横向。",
   },
 
-  // ── 第 3 轮 · 靶标达成复盘（2026-07-26 00:25）──
   { seq: 1300, worker: "planner", ts: T("2026-07-26T00:25:00Z"), kind: "round", summary: "第 3 轮 · 靶标达成复盘" },
   {
     seq: 1301,
@@ -1583,7 +1544,6 @@ export const activity: Activity[] = [
       "g4 收官，内外网链路完全打通（外网 RCE → DMZ → 内网 → 域控）。逐一比对未覆盖方向：g2「读取用户敏感数据」仍缺临门一脚，但现有 i3（后台用户接口）+ i5（API IDOR）已覆盖该方向、且都在 running。本轮无【本质不同的未覆盖新方向】——按克制原则 0 新意图，等 i3/i5 产出。",
   },
 
-  // ── 第 4 轮 · 后台达成，收敛 g2（2026-07-26 03:55）──
   {
     seq: 1400,
     worker: "planner",
@@ -1656,7 +1616,6 @@ export const activity: Activity[] = [
       "g1 达成（4/4 里已 met 3 个：g1/g3/g4）。g2 严守量化验收——只进后台不算，必须拿到批量用户数据才盖章；已把 i3/i5 提到 priority 9 并细化为取数意图，等 worker 回传即可收官整个任务。",
   },
 
-  // work#1 · i1 子域枚举与端口扫描（done）
   {
     seq: 10,
     worker: "work#1",
@@ -1741,7 +1700,6 @@ export const activity: Activity[] = [
     cache_write_tokens: 9000,
   },
 
-  // work#2 · i2 后台默认口令（done，证明 g1）
   {
     seq: 20,
     worker: "work#2",
@@ -1846,7 +1804,6 @@ export const activity: Activity[] = [
     cache_write_tokens: 7200,
   },
 
-  // work#4 · i4 SQL 注入（done）
   {
     seq: 40,
     worker: "work#4",
@@ -1931,7 +1888,6 @@ export const activity: Activity[] = [
     cache_write_tokens: 11000,
   },
 
-  // work#5 · i5 IDOR（running）
   {
     seq: 50,
     worker: "work#5",
@@ -2011,7 +1967,6 @@ export const activity: Activity[] = [
     summary: "正在批量遍历 id 范围，评估可越权数据规模（暂不导出，避免触发拦截规则）。",
   },
 
-  // work#3 · i3 后台用户接口枚举（running）
   {
     seq: 60,
     worker: "work#3",
@@ -2050,7 +2005,6 @@ export const activity: Activity[] = [
     summary: "确认存在批量用户数据读取入口；导出动作命中破坏性/外泄规则，已提交拦截审批等待放行。",
   },
 
-  // workG · ig .git 源码泄露与硬编码凭据（done）
   {
     seq: 310,
     worker: "workG",
@@ -2135,7 +2089,6 @@ export const activity: Activity[] = [
     cache_write_tokens: 8000,
   },
 
-  // work#6 · i6 shop 指纹与 CVE 关联（done）
   {
     seq: 320,
     worker: "work#6",
@@ -2200,7 +2153,6 @@ export const activity: Activity[] = [
     cache_write_tokens: 6000,
   },
 
-  // work#7 · i7 反序列化 RCE 拿反弹 shell（done，证明 g3）
   {
     seq: 330,
     worker: "work#7",
@@ -2296,7 +2248,6 @@ export const activity: Activity[] = [
     cache_write_tokens: 12000,
   },
 
-  // work#8 · i8 立足点提权（done）
   {
     seq: 340,
     worker: "work#8",
@@ -2370,7 +2321,6 @@ export const activity: Activity[] = [
     cache_write_tokens: 7000,
   },
 
-  // work#9 · i9 内网主机发现（done）
   {
     seq: 350,
     worker: "work#9",
@@ -2413,7 +2363,6 @@ export const activity: Activity[] = [
     cache_write_tokens: 8000,
   },
 
-  // work#10 · i10 内网凭据复用（running）
   {
     seq: 360,
     worker: "work#10",
@@ -2452,7 +2401,6 @@ export const activity: Activity[] = [
     summary: "FS01 已拿下，正在枚举共享目录寻找更多凭据和敏感文件……",
   },
 
-  // work#11 · i11 Jenkins 未授权 RCE（done）
   {
     seq: 370,
     worker: "work#11",
@@ -2547,7 +2495,6 @@ export const activity: Activity[] = [
     cache_write_tokens: 9500,
   },
 
-  // work#12 · i12 Kerberoasting（done）
   {
     seq: 380,
     worker: "work#12",
@@ -2621,7 +2568,6 @@ export const activity: Activity[] = [
     cache_write_tokens: 10000,
   },
 
-  // work#13 · i13 拿下域控 DC01（done，证明 g4）
   {
     seq: 390,
     worker: "work#13",
@@ -2716,7 +2662,6 @@ export const activity: Activity[] = [
     cache_write_tokens: 14000,
   },
 
-  // 主 agent（人在环路对话）
   { seq: 70, worker: "mainagent", ts: T("2026-07-26T03:18:00Z"), kind: "user", summary: "后台先从哪切入？" },
   {
     seq: 71,
@@ -2780,7 +2725,6 @@ export function activityForTask(): Activity[] {
   return activity;
 }
 
-// ── Token stats ──────────────────────────────────────────────────────────────
 export const tokenWorkers: TokenUsage[] = [
   {
     worker: "planner",
@@ -2821,8 +2765,6 @@ export const tokenWorkers: TokenUsage[] = [
   { worker: "work#13", input_tokens: 144000, output_tokens: 9200, cache_read_tokens: 96000, cache_write_tokens: 14000 },
 ];
 
-// Mirrors TokenStatsBySession: completed usage is keyed by the stable UI session
-// (main | plan | intent:<id>) instead of the reusable work#N executor name.
 export const tokenSessions: SessionTokenUsage[] = (() => {
   const totals = new Map<string, SessionTokenUsage>();
   for (const item of activity) {
@@ -2882,7 +2824,6 @@ export const convTokens: ConvTokenSummary[] = [
   },
 ];
 
-// ── Traffic ──────────────────────────────────────────────────────────────────
 const exchanges = [
   ["x-1", "www.acme.com", "GET", "https://www.acme.com/", 200, "text/html", 48213],
   ["x-2", "www.acme.com", "GET", "https://www.acme.com/search?q=test", 200, "text/html", 5120],
@@ -2924,7 +2865,6 @@ export const traffic: TrafficResp = {
   })),
 };
 
-// Distinct hosts with counts, derived from the exchanges above (target picker).
 const hostCounts: Record<string, number> = {};
 for (const [, host] of exchanges) hostCounts[host] = (hostCounts[host] ?? 0) + 1;
 export const trafficHosts: TrafficHost[] = Object.entries(hostCounts).map(([host, count]) => ({ host, count }));
@@ -2950,7 +2890,6 @@ Content-Length: 655
 }`,
 };
 
-// ── Security / Audit ─────────────────────────────────────────────────────────
 export const audit: Audit = {
   attributions: { allow: 312, block: 9 },
   entries: [
@@ -3027,7 +2966,6 @@ export const audit: Audit = {
   ],
 };
 
-// ── LLM profiles ─────────────────────────────────────────────────────────────
 export const llmProfiles: LLMProfile[] = [
   {
     id: "1",
@@ -3043,7 +2981,6 @@ export const llmProfiles: LLMProfile[] = [
     is_default: true,
     priority: 0,
     pool_exclude: false,
-    // anthropic 的字段名固定，故 max_tokens_field 恒为空。
     max_tokens: 0,
     max_tokens_field: "",
   },
@@ -3062,7 +2999,6 @@ export const llmProfiles: LLMProfile[] = [
     is_default: false,
     priority: 10,
     pool_exclude: false,
-    // openai 格式 + 推理模型：上限走 max_completion_tokens。
     max_tokens: 8192,
     max_tokens_field: "max_completion_tokens",
   },
@@ -3082,7 +3018,6 @@ export const llmConfig = {
   reasoning_effort: "high",
 };
 
-// ── Agents ───────────────────────────────────────────────────────────────────
 export const agents: Agent[] = [
   {
     id: "1001",
@@ -3197,7 +3132,6 @@ export function agentDetail(key: string): AgentDetail {
   };
 }
 
-// ── MCP ──────────────────────────────────────────────────────────────────────
 export const mcpServers: MCPServer[] = [
   {
     id: 1,
@@ -3234,7 +3168,6 @@ export const mcpToolsById: Record<number, MCPTool[]> = {
   ],
 };
 
-// ── Skills ───────────────────────────────────────────────────────────────────
 export const skills: SkillItem[] = [
   {
     name: "api-recon",
@@ -3277,7 +3210,6 @@ export const missingSkills: MissingSkill[] = [
   { skill: "jwt-forge", calls: 3, agents: ["worker"], last_used: "2026-08-20T07:20:00Z" },
 ];
 
-// ── Tools ────────────────────────────────────────────────────────────────────
 export const tools: Tool[] = [
   {
     key: "bash",
@@ -3345,7 +3277,6 @@ export const tools: Tool[] = [
   },
 ];
 
-// ── Settings ─────────────────────────────────────────────────────────────────
 export const settings: Settings = {
   browser_screenshot_enabled: true,
   browser_screenshot_timestamp_enabled: true,
@@ -3383,8 +3314,6 @@ export const settings: Settings = {
   noa_compaction: false,
 };
 
-// ── LLM 轮询（故障转移）──────────────────────────────────────────────────────
-// demo：激活配置正常，备用配置刚因余额不足熔断，正在冷却。
 export const llmPool: LLMPoolStatus = {
   enabled: true,
   bind_fallback: false,
@@ -3420,7 +3349,6 @@ export const llmPool: LLMPoolStatus = {
   ],
 };
 
-// ── Intercept ────────────────────────────────────────────────────────────────
 export const interceptRules: InterceptRule[] = [
   {
     id: 1,
@@ -3530,7 +3458,6 @@ export const interceptHistory: InterceptApprovalRow[] = [
   },
 ];
 
-// Approval detail fixtures use harmless report-writing examples.
 interceptHistory.unshift({
   id: 94,
   task_id: "t-acme-web",
@@ -3609,7 +3536,6 @@ export const interceptDetails: Record<number, InterceptAudit> = {
   },
 };
 
-// ── Conversations (chat) ─────────────────────────────────────────────────────
 export const conversations: Conversation[] = [
   {
     id: 1,
@@ -3852,7 +3778,6 @@ export const conversationMessages: Record<number, Activity[]> = {
   ],
 };
 
-// ── 资产测试覆盖度（/tasks/{id}/coverage）──
 export const coverage = {
   enabled: true,
   scope_rows: 4,
@@ -3867,7 +3792,6 @@ export const coverage = {
   ],
 };
 
-// ── 资产覆盖图（/tasks/{id}/coverage-graph）──
 export const coverageGraph = {
   nodes: [
     { key: "c:1", kind: "company", label: "Acme Corp", tested: false, in_scope: false, company_id: 1 },
@@ -3995,8 +3919,6 @@ export const coverageGraph = {
   ],
 };
 
-// ── 资产在本任务关联的意图/事实/发现（/tasks/{id}/asset-refs）──
-// 播报板 demo:探索节点 → 其锚定资产。真实后端读 exploration_anchors,mock 里静态给几条。
 const NODE_ASSETS: Record<string, number[]> = {
   fi1: [3],
   fi2: [2, 4],
@@ -4026,7 +3948,6 @@ export function assetRefsFor(_assetId: number) {
   };
 }
 
-// ── 工作空间文件管理器（/workspace/*，demo：静态示例树）──
 const WS_TREE: Record<string, { name: string; dir: boolean; size: number; content?: string }[]> = {
   "": [
     { name: "t-001", dir: true, size: 0 },
@@ -4089,7 +4010,6 @@ export function workspaceRead(path: string) {
   return { path: key, size: f?.size ?? 0, binary: false, content: f?.content ?? "" };
 }
 
-// ── 工具执行历史（/commands）──
 export const commandRecords = [
   {
     id: 1,
@@ -4143,7 +4063,6 @@ export const commandRecords = [
   },
 ];
 
-// ── LLM 录制（/llm/records、/llm/records/{id}）──
 export const llmRecords = [
   {
     id: 1,
@@ -4208,7 +4127,6 @@ export const llmRecords = [
   },
 ];
 
-// Distinct tasks with counts, derived from llmRecords above (task picker).
 const llmTaskCounts: Record<string, number> = {};
 for (const r of llmRecords) if (r.task_id) llmTaskCounts[r.task_id] = (llmTaskCounts[r.task_id] ?? 0) + 1;
 export const llmTasks: LLMTask[] = Object.entries(llmTaskCounts).map(([task_id, count]) => ({ task_id, count }));
@@ -4239,7 +4157,6 @@ export function llmRecordDetail(id: number, records = llmRecords) {
       null,
       2,
     ),
-    // HTTP 原文：请求含被归一化视图丢弃的完整工具 schema，响应为原始 SSE 帧。
     raw_request: JSON.stringify({
       model: item.model,
       max_tokens: 8192,

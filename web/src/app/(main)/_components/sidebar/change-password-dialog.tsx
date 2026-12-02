@@ -32,7 +32,6 @@ export function ChangePasswordDialog({
   const [confirmPassword, setConfirmPassword] = React.useState("");
   const [saving, setSaving] = React.useState(false);
 
-  // reset fields whenever the dialog closes
   React.useEffect(() => {
     if (!open) {
       setOldPassword("");

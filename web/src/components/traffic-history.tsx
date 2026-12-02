@@ -62,8 +62,6 @@ function fmtTime(ts: string, ui: UITranslate) {
 
 function fmtBytes(n: number) {
   if (n <= 0) return "0 B";
-  // GB matters for the reclaimed-space figure a full purge reports; a capture-heavy
-  // instance can hand back several.
   const units = ["B", "KB", "MB", "GB"];
   const i = Math.min(Math.floor(Math.log(n) / Math.log(1024)), units.length - 1);
   const v = n / 1024 ** i;
@@ -107,16 +105,12 @@ function TrafficID({ id }: { id: string }) {
   );
 }
 
-// Older captures may predate Host persistence because net/http keeps Host
-// outside Request.Header. Fill it for display while newly recorded traffic is
-// fixed at the recorder layer as well.
 function requestWithHost(raw: string, exchange: TrafficExchange): string {
   if (!raw.trim() || /^host\s*:/im.test(raw)) return raw;
   let host = exchange.host;
   try {
     host = new URL(exchange.url).host || host;
   } catch {
-    // Relative or legacy URLs fall back to the indexed host.
   }
   const newline = raw.includes("\r\n") ? "\r\n" : "\n";
   const firstLineEnd = raw.indexOf(newline);
@@ -124,20 +118,14 @@ function requestWithHost(raw: string, exchange: TrafficExchange): string {
   return `${raw.slice(0, firstLineEnd + newline.length)}Host: ${host}${newline}${raw.slice(firstLineEnd + newline.length)}`;
 }
 
-// Fixed method set (server filters exact-match); avoids deriving options from a
-// single page, which would only ever list the methods on that page.
 const METHODS = ["GET", "POST", "PUT", "DELETE", "PATCH", "HEAD", "OPTIONS"];
 const PAGE_SIZES = [25, 50, 100, 200];
 type HostCountSortDirection = "asc" | "desc";
 
-// Server-sortable columns. The list is sent to the backend verbatim as `sort`,
-// which whitelists these same names, so keep them in sync with traffic.Page.
 const SORT_FIELDS = ["ts", "status", "resp_len"] as const;
 type SortField = (typeof SORT_FIELDS)[number];
 const SORT_STORAGE_KEY = "traffic-sort";
 
-// Status-class buckets for the filter dropdown; the value is sent as `status`,
-// which the backend reads as either an exact code or an "Nxx" class band.
 const STATUS_BUCKETS = ["2xx", "3xx", "4xx", "5xx"];
 
 export function TrafficHistory({ taskId }: { taskId?: string }) {
@@ -151,15 +139,12 @@ export function TrafficHistory({ taskId }: { taskId?: string }) {
   const [linking, setLinking] = React.useState(false);
   const [page, setPage] = React.useState(0);
   const [size, setSize] = React.useState(50);
-  const [host, setHost] = React.useState(""); // raw host input
-  const [hostQ, setHostQ] = React.useState(""); // debounced → server
-  const [query, setQuery] = React.useState(""); // raw free-text input
-  const [queryQ, setQueryQ] = React.useState(""); // debounced → server
+  const [host, setHost] = React.useState("");
+  const [hostQ, setHostQ] = React.useState("");
+  const [query, setQuery] = React.useState("");
+  const [queryQ, setQueryQ] = React.useState("");
   const [method, setMethod] = React.useState("all");
 
-  // Advanced filters (issue #177): response-body content, path, status class and
-  // response-size range. Text inputs are debounced like host/query; the status
-  // select applies immediately.
   const [body, setBody] = React.useState("");
   const [bodyQ, setBodyQ] = React.useState("");
   const [path, setPath] = React.useState("");
@@ -176,16 +161,15 @@ export function TrafficHistory({ taskId }: { taskId?: string }) {
   const [detail, setDetail] = React.useState<TrafficDetail | null>(null);
   const [detailLoading, setDetailLoading] = React.useState(false);
 
-  const [hosts, setHosts] = React.useState<TrafficHost[]>([]); // target picker
-  const [selectedHosts, setSelectedHosts] = React.useState<string[]>([]); // checked in picker
+  const [hosts, setHosts] = React.useState<TrafficHost[]>([]);
+  const [selectedHosts, setSelectedHosts] = React.useState<string[]>([]);
   const [pickerOpen, setPickerOpen] = React.useState(false);
   const [hostCountSortDirection, setHostCountSortDirection] = React.useState<HostCountSortDirection>("desc");
 
-  const [deleteMode, setDeleteMode] = React.useState<"filter" | "selected" | "all" | null>(null); // null = dialog closed
+  const [deleteMode, setDeleteMode] = React.useState<"filter" | "selected" | "all" | null>(null);
   const [deleting, setDeleting] = React.useState(false);
-  const [reloadTick, setReloadTick] = React.useState(0); // manual refetch trigger
+  const [reloadTick, setReloadTick] = React.useState(0);
 
-  // Debounce both filters so we don't refetch on every keystroke.
   React.useEffect(() => {
     const t = setTimeout(() => setHostQ(host.trim()), 300);
     return () => clearTimeout(t);
@@ -224,14 +208,11 @@ export function TrafficHistory({ taskId }: { taskId?: string }) {
     setRespMaxQ("");
   };
 
-  // Any filter/size/sort change resets to the first page.
   // biome-ignore lint/correctness/useExhaustiveDependencies: these values intentionally trigger a page reset.
   React.useEffect(() => {
     setPage(0);
   }, [hostQ, queryQ, method, size, bodyQ, pathQ, statusFilter, respMinQ, respMaxQ, sort, taskId]);
 
-  // Load the current page. Auto-refresh only on page 0 (newest) so paging back
-  // through history isn't yanked out from under the user.
   // biome-ignore lint/correctness/useExhaustiveDependencies: reloadTick is an explicit manual-refetch trigger.
   React.useEffect(() => {
     let alive = true;
@@ -251,7 +232,6 @@ export function TrafficHistory({ taskId }: { taskId?: string }) {
           if (alive) setTraffic(r);
         })
         .catch(() => {
-          // Keep the last successful snapshot during transient refresh failures.
         });
       if (!taskScoped) {
         api
@@ -260,7 +240,6 @@ export function TrafficHistory({ taskId }: { taskId?: string }) {
             if (alive) setHosts(r.hosts ?? []);
           })
           .catch(() => {
-            // Keep the last successful host list during transient refresh failures.
           });
       } else if (alive) {
         setHosts([]);
@@ -268,7 +247,7 @@ export function TrafficHistory({ taskId }: { taskId?: string }) {
     };
     load();
     const t = setInterval(() => {
-      if (page !== 0) return; // only auto-refresh the newest page
+      if (page !== 0) return;
       load();
     }, 5000);
     return () => {
@@ -292,8 +271,6 @@ export function TrafficHistory({ taskId }: { taskId?: string }) {
     taskScoped,
   ]);
 
-  // Delete traffic for the current host filter (substring) or the checked
-  // hosts (exact batch), then refetch.
   const allSelected = hosts.length > 0 && hosts.every((h) => selectedHosts.includes(h.host));
   const sortedHosts = React.useMemo(
     () =>
@@ -304,8 +281,6 @@ export function TrafficHistory({ taskId }: { taskId?: string }) {
     [hosts, hostCountSortDirection],
   );
 
-  // "清空" for the unfiltered purge, "删除" for the host-scoped ones — the dialog's
-  // title and its confirm button both follow from which is in play.
   const deleteVerb = deleteMode === "all" ? ui("screen.1ef3de06b32e52") : ui("screen.2f9daa828907b9");
   const deleteTitle = deleteMode
     ? {
@@ -315,8 +290,6 @@ export function TrafficHistory({ taskId }: { taskId?: string }) {
       }[deleteMode]
     : "";
 
-  // `reclaimed` only comes back from the full purge; the host-scoped deletions
-  // report the row count alone.
   const requestDelete = (mode: "filter" | "selected" | "all"): Promise<{ deleted: number; reclaimed?: number }> => {
     if (mode === "all") return api.trafficDeleteAll();
     if (mode === "selected") return api.trafficDeleteHosts(selectedHosts);
@@ -337,7 +310,6 @@ export function TrafficHistory({ taskId }: { taskId?: string }) {
           setPickerOpen(false);
         }
         if (mode === "all") {
-          // Reclaimed space is the whole point of compacting an emptied index, so say so.
           const reclaimed = r.reclaimed ?? 0;
           const freed = reclaimed > 0 ? ui("screen.6960a3f6384445", { v0: fmtBytes(reclaimed) }) : "";
           toast.success(ui("screen.38496069e0a73b", { v0: r.deleted, v1: freed }));
@@ -346,13 +318,11 @@ export function TrafficHistory({ taskId }: { taskId?: string }) {
         setReloadTick((t) => t + 1);
       })
       .catch((e) => {
-        // Keep the confirmation open so the user can retry a failed deletion.
         if (mode === "all") toast.error(ui("screen.3a6ecda56c2904", { v0: (e as Error).message }));
       })
       .finally(() => setDeleting(false));
   };
 
-  // Lazy-load the raw request/response for the selected exchange.
   React.useEffect(() => {
     if (!selected) {
       setDetail(null);
@@ -383,8 +353,6 @@ export function TrafficHistory({ taskId }: { taskId?: string }) {
     setImporting(true);
     let imported = 0;
     try {
-      // Sequential loading limits pressure when a whole page is selected. A bad
-      // capture does not discard drafts imported successfully before it.
       for (const flow of flows) {
         try {
           const raw = await api.trafficExchange(flow.id);
@@ -409,8 +377,6 @@ export function TrafficHistory({ taskId }: { taskId?: string }) {
     }
   }
 
-  // Toggle direction when re-clicking the active column, else sort the new column
-  // newest/largest-first.
   const toggleSort = (field: SortField) =>
     setSort((prev) =>
       prev.field === field
@@ -456,7 +422,7 @@ export function TrafficHistory({ taskId }: { taskId?: string }) {
         </div>
       </div>
 
-      {/* Toolbar */}
+      { }
       <div className="flex flex-wrap items-center gap-2">
         {!taskScoped && (
           <Popover open={pickerOpen} onOpenChange={setPickerOpen}>
@@ -572,8 +538,7 @@ export function TrafficHistory({ taskId }: { taskId?: string }) {
             {ui("screen.967568fd42269f")}
           </Button>
         )}
-        {/* Outline rather than a second destructive button: this one ignores every
-            filter, so it must not look one mis-click away from "删除该目标". */}
+        { }
         {!taskScoped && (
           <Button
             variant="outline"
@@ -650,7 +615,7 @@ export function TrafficHistory({ taskId }: { taskId?: string }) {
         </div>
       </div>
 
-      {/* Advanced filters (issue #177): narrow 660k+ exchanges down to the one packet. */}
+      { }
       <div className="flex flex-wrap items-center gap-2 rounded-md border bg-muted/30 px-2 py-1.5">
         <span className="pl-1 text-xs font-medium text-muted-foreground">{ui("screen.97a1d7b98ba6de")}</span>
         <div className="relative w-56">
@@ -732,7 +697,7 @@ export function TrafficHistory({ taskId }: { taskId?: string }) {
           </Button>
         ) : null}
       </div>
-      {/* History table */}
+      { }
       <div className="flex h-[calc(100vh-15rem)] min-h-0 flex-col">
         <Card className="flex min-h-0 flex-1 flex-col overflow-hidden py-0">
           <div className="min-h-0 flex-1 overflow-auto">

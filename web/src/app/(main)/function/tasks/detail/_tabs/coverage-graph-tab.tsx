@@ -27,7 +27,6 @@ import { api } from "@/lib/api";
 import type { CoverageAssetRef, CoverageAssetRefs, CoverageGraphEdge, CoverageGraphNode } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-// 每个父节点下、同一类型的子节点默认展示的数量；超出折叠，"展示更多"每次再拉这么多。
 const FOLD_LIMIT = 12;
 const FOLD_STEP = 12;
 
@@ -54,8 +53,6 @@ const zoneMeta = (ui: UITranslate): Record<Zone, { label: string; description: s
   },
 });
 
-// 新数据优先使用后端基于地址/暴露证据计算出的权威区域；旧数据没有
-// zone 时才使用类型回退，避免公网 endpoint 被类型规则误放到内网。
 function zoneOf(node: CoverageGraphNode): Zone {
   if (node.zone === "internet" || node.zone === "boundary" || node.zone === "internal") {
     return node.zone;
@@ -79,9 +76,6 @@ const kindMeta = (ui: UITranslate): Record<Kind, KindMeta> => ({
   endpoint: { label: ui("screen.52fff1680de153"), icon: Link2, iconBg: "bg-rose-500", hex: "#f43f5e", size: 20 },
 });
 
-// G6 节点图标用平台一致的 lucide 图标：把 lucide 的 SVG 路径（v1.22）渲染成白色描边的
-// data URI，作为节点 iconSrc（白色在实色/灰色底上都清晰）。手写内嵌，避免 react-dom/server
-// 在 React19/Next 客户端打包的问题。
 function svgUri(inner: string, filled = false): string {
   const attrs = filled
     ? 'fill="#fff" stroke="none"'
@@ -141,9 +135,6 @@ const FOLD_ICON = svgUri(
   true,
 );
 
-// ---------------------------------------------------------------------------
-// Folding: full graph → currently-visible node/edge set (自顶向下级联折叠)。
-// ---------------------------------------------------------------------------
 type FoldNode = {
   fold: true;
   key: string;
@@ -204,8 +195,6 @@ function computeVisible(
     for (const [kind, arr] of groups) {
       arr.sort(sortChildren);
       const groupId = `${parent}::${kind}`;
-      // Network mode should show the complete topology for ordinary task
-      // sizes. Keep folding as a safety valve for very large inventories.
       const shown = showAllNetworkNodes && arr.length <= 80 ? arr.length : (expanded.get(groupId) ?? FOLD_LIMIT);
       const visibleChildren = arr.slice(0, shown);
       const hidden = arr.slice(shown);
@@ -232,9 +221,6 @@ function computeVisible(
   return { renderNodes, renderEdges };
 }
 
-// ---------------------------------------------------------------------------
-// G6 数据映射。自定义字段放节点顶层（G6 v5 官方 force 示例约定：style/layout 回调直接读 d.<field>）。
-// ---------------------------------------------------------------------------
 type G6NodeDatum = {
   id: string;
   kind: Kind;
@@ -247,9 +233,6 @@ type G6NodeDatum = {
   iconSrc: string;
   x: number;
   y: number;
-  // G6 v5 reads the initial position from style.x/style.y. Keeping the
-  // coordinates on the datum alone makes every node start at (0, 0), after
-  // which fitView magnifies one node and hides the rest.
   style: { x: number; y: number };
 };
 
@@ -259,8 +242,6 @@ function trunc(s: string, n = 26): string {
   return s.length > n ? `${s.slice(0, n - 1)}…` : s;
 }
 
-// 图里的节点文案：服务不显示完整 URL，只显示 端口·标题·状态码；端点只显示 path。
-// 其余类型沿用后端给的 label。
 function graphLabel(n: CoverageGraphNode, viewMode: CoverageViewMode = "asset", ui: UITranslate): string {
   if (viewMode === "network") {
     if (n.kind === "endpoint") {
@@ -268,7 +249,6 @@ function graphLabel(n: CoverageGraphNode, viewMode: CoverageViewMode = "asset", 
         try {
           return new URL(n.url).pathname || "/";
         } catch {
-          /* 非法 URL：回退到资产标签 */
         }
       }
       return n.label || n.domain || n.ip || ui("screen.52fff1680de153");
@@ -293,7 +273,6 @@ function graphLabel(n: CoverageGraphNode, viewMode: CoverageViewMode = "asset", 
     try {
       return new URL(n.url).pathname || "/";
     } catch {
-      /* 非法 URL：回退到完整 label */
     }
   }
   return n.label;
@@ -330,9 +309,6 @@ function toG6Nodes(
   };
   const placeGrid = (items: RenderNode[], left: number, right: number) => {
     if (items.length === 0) return;
-    // Keep the layout deterministic while using multiple columns. A wider
-    // graph gets more columns, so large asset groups stop forming a single
-    // unreadable vertical chain.
     const columns = Math.min(4, Math.max(1, Math.ceil(Math.sqrt(items.length / 1.5))));
     const rows = Math.ceil(items.length / columns);
     items.forEach((rn, index) => {
@@ -357,8 +333,6 @@ function toG6Nodes(
         const bk = b.fold ? "fold" : b.kind;
         return ak.localeCompare(bk) || (a.fold ? a.key : a.node.label).localeCompare(b.fold ? b.key : b.node.label);
       });
-      // Two generous columns keep long host names readable. A single column is
-      // used for short groups so the parent/child relationship remains obvious.
       if (items.length <= 8) {
         items.forEach((rn, index) =>
           positions.set(rn.key, {
@@ -436,11 +410,8 @@ function networkWorldHeight(renderNodes: RenderNode[]): number {
   );
 }
 
-// G6 的类型把自定义字段归在 data 下，但官方 force 示例（及运行时）按顶层读 d.<field>。
-// 回调形参用 unknown 满足 G6 签名，内部用 nd() 强转回我们的顶层结构。
 const nd = (d: unknown) => d as G6NodeDatum;
 
-// 已测=实色高亮；范围内未测=灰；范围外/折叠=更淡的灰 + 虚线描边。
 function nodeFill(d: G6NodeDatum, ui: UITranslate): string {
   if (d.fold) return "#f1f5f9";
   if (!d.inScope) return "#e2e8f0";
@@ -454,9 +425,6 @@ function nodeStroke(d: G6NodeDatum): string {
   return "#64748b";
 }
 
-// ---------------------------------------------------------------------------
-// 抽屉：资产节点看详情；折叠节点看隐藏列表 + "展示更多"。
-// ---------------------------------------------------------------------------
 function DetailRow({ label, children }: { label: string; children: React.ReactNode }) {
   if (children === undefined || children === null || children === "") return null;
   return (
@@ -527,7 +495,6 @@ function AssetSheet({
         if (!cancelled) setRefs(r);
       })
       .catch(() => {
-        /* 无关联或出错：不展示该区块 */
       });
     return () => {
       cancelled = true;
@@ -676,7 +643,6 @@ function FoldSheet({
   );
 }
 
-// ---------------------------------------------------------------------------
 function GraphInner({ taskId, coverageEnabled = true }: { taskId: string; coverageEnabled?: boolean }) {
   const { ui, liveUI } = useUITranslation();
 
@@ -704,7 +670,6 @@ function GraphInner({ taskId, coverageEnabled = true }: { taskId: string; covera
 
   const containerRef = React.useRef<HTMLDivElement>(null);
   const graphRef = React.useRef<G6Graph | null>(null);
-  // click 处理需要最新的 key→RenderNode 映射（G6 事件回调闭包外读 ref）。
   const renderMapRef = React.useRef<Map<string, RenderNode>>(new Map());
   const gDataRef = React.useRef<{ nodes: G6NodeDatum[]; edges: G6EdgeDatum[] }>({
     nodes: [],
@@ -718,8 +683,6 @@ function GraphInner({ taskId, coverageEnabled = true }: { taskId: string; covera
 
   const syncViewport = React.useCallback(
     (graph: G6Graph | null = graphRef.current) => {
-      // G6 emits aftertransform while constructing its viewport, before the
-      // viewport is assigned to the graph. Only read it after the first render.
       if (!isCurrentGraph(graph)) return;
       const position = graph.getPosition();
       setViewport({ zoom: graph.getZoom(), position: [position[0], position[1]] });
@@ -738,9 +701,6 @@ function GraphInner({ taskId, coverageEnabled = true }: { taskId: string; covera
         await graph.zoomTo(1);
         if (!isCurrentGraph(graph)) return;
         if (mode === "network") {
-          // Network coordinates are already assigned to the three fixed zone
-          // columns. Centering a graph with an empty zone shifts every node into
-          // the next visible column and makes the background regions misleading.
           await graph.translateTo([0, 0]);
         } else {
           await graph.fitCenter();
@@ -758,15 +718,12 @@ function GraphInner({ taskId, coverageEnabled = true }: { taskId: string; covera
     api
       .taskCoverageGraph(taskId)
       .then((g) => {
-        // 资产覆盖度功能关闭(B1)：仍出图(范围内资产/company 关联依旧可见)，但抹平
-        // tested 状态——不显示测试进度、不做已测高亮。
         const nodes = coverageEnabled ? (g.nodes ?? []) : (g.nodes ?? []).map((n) => ({ ...n, tested: false }));
         setData({ nodes, edges: g.edges ?? [] });
         graphDataRef.current = { nodes, edges: g.edges ?? [] };
         setLastSyncedAt(new Date());
       })
       .catch(() => {
-        /* 保留上一次数据 */
       })
       .finally(() => setLoading(false));
   }, [taskId, coverageEnabled]);
@@ -792,12 +749,9 @@ function GraphInner({ taskId, coverageEnabled = true }: { taskId: string; covera
         if (!state.running) {
           setMapping(false);
           setMappingConversationId(null);
-          // The asset relationship graph is read directly from the asset store;
-          // completing the network report must not rebuild or replace it.
           setNetworkReportAt(new Date());
         }
       } catch {
-        // Keep the spinner while the conversation endpoint is temporarily unavailable.
       }
     };
     void poll();
@@ -822,7 +776,6 @@ function GraphInner({ taskId, coverageEnabled = true }: { taskId: string; covera
         setMappingConversationId(status.conversation_id ?? null);
       })
       .catch(() => {
-        /* status is best effort; the graph remains usable */
       });
     setActivePath([]);
     setSelectedAsset(null);
@@ -853,7 +806,6 @@ function GraphInner({ taskId, coverageEnabled = true }: { taskId: string; covera
     return counts;
   }, [displayNodes]);
 
-  // 结构签名：只在可见节点/边集合变化时重建图 + 重跑布局，避免无谓抖动。
   const sig = React.useMemo(
     () =>
       `${displayNodes
@@ -863,13 +815,9 @@ function GraphInner({ taskId, coverageEnabled = true }: { taskId: string; covera
     [activePath, displayEdges, displayNodes, viewMode, ui],
   );
 
-  // 维护 gDataRef + renderMapRef（供事件与图数据应用读取）。
   gDataRef.current = {
     nodes: toG6Nodes(displayNodes, new Set(activePath), viewMode, ui),
     edges: displayEdges.map((e) => ({
-      // The API stores child → parent containment. Topology reads naturally
-      // from internet entry → boundary service → internal asset, so reverse
-      // the visual arrow without changing the source graph or lineage logic.
       source: e.dst,
       target: e.src,
       active: activePath.includes(e.src) && activePath.includes(e.dst),
@@ -883,16 +831,11 @@ function GraphInner({ taskId, coverageEnabled = true }: { taskId: string; covera
     const graph = graphRef.current;
     if (!graph || graph.destroyed) return;
     graph.setData(gDataRef.current);
-    // render() 异步跑布局;若组件在布局落地前被卸载/销毁,g6 会在已清空的
-    // context 上访问 transform 抛错。这是纯 teardown 竞态,吞掉它,不影响功能。
     void graph
       .render()
       .then(() => {
         if (!isCurrentGraph(graph)) return;
         const active = gDataRef.current.nodes.filter((node) => node.active).map((node) => node.id);
-        // Keep the zone columns at their assigned coordinates. Centering a
-        // network graph with an empty zone causes the remaining nodes to slide
-        // into the next column, so network mode starts at the fixed origin.
         const result =
           active.length > 0
             ? graph.focusElement(active)
@@ -906,7 +849,6 @@ function GraphInner({ taskId, coverageEnabled = true }: { taskId: string; covera
       });
   }, [isCurrentGraph, syncViewport]);
 
-  // 建图（一次）。动态 import 避开 SSR/静态导出期的 window 依赖。
   React.useEffect(() => {
     let destroyed = false;
     let graph: G6Graph | null = null;
@@ -917,13 +859,7 @@ function GraphInner({ taskId, coverageEnabled = true }: { taskId: string; covera
       graph = new Graph({
         container: containerRef.current,
         autoResize: true,
-        // Keep wheel/trackpad zoom within a readable range. Very small zoom
-        // values make labels and the fixed network zones appear to collapse
-        // into a single strip; an upper bound also prevents focusElement from
-        // pushing the selected node underneath the overlay panel.
         zoomRange: [0.35, 3],
-        // Asset mode explicitly centers after rendering. Network mode keeps
-        // its fixed world coordinates so the three background zones align.
         background: "transparent",
         node: {
           style: {
@@ -996,22 +932,17 @@ function GraphInner({ taskId, coverageEnabled = true }: { taskId: string; covera
     });
     return () => {
       destroyed = true;
-      // Invalidate the instance before destroy emits events or clears its
-      // runtime. Pending operations must never read a replacement instance.
       if (graphRef.current === graph) graphRef.current = null;
       graph?.off("aftertransform", handleViewport);
       graph?.off("afterresize", handleViewport);
-      // 先停布局再销毁:尽量缩短"布局在飞、context 被清空"的竞态窗口。
       try {
         graph?.stopLayout();
       } catch {
-        /* 图可能尚未建成或已无布局上下文 */
       }
       if (graph && !graph.destroyed) graph.destroy();
     };
   }, [applyData, isCurrentGraph, syncViewport, liveUI]);
 
-  // 可见集合变化 → 重新灌数据 + 布局。sig 只作为重排触发器（applyData 读 gDataRef）。
   // biome-ignore lint/correctness/useExhaustiveDependencies: sig 是刻意的重排触发依赖
   React.useEffect(() => {
     applyData();
@@ -1079,7 +1010,7 @@ function GraphInner({ taskId, coverageEnabled = true }: { taskId: string; covera
       )}
       <div ref={containerRef} className="relative z-10 h-full w-full pt-12" />
 
-      {/* 图例 + 统计 + 刷新（叠加层） */}
+      { }
       <div
         className={cn(
           "bg-card/95 pointer-events-auto absolute bottom-3 left-3 z-20 rounded-lg border shadow-sm backdrop-blur",

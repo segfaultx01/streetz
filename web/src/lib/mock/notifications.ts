@@ -1,6 +1,5 @@
 import type { NotificationChannel, NotificationKind, NotificationMeta, Settings } from "../types";
 
-// Match notify/*.go metadata. Demo requests never contact notification providers.
 const kinds: NotificationKind[] = [
   { kind: "dingtalk", default_rate_per_min: 20, secret_keys: ["webhook", "secret"] },
   { kind: "email", default_rate_per_min: 60, secret_keys: ["password"] },
@@ -81,7 +80,6 @@ export function createMockNotifications() {
         return { ok: true };
       }
     }
-    // No generic success fallback: a nonexistent delivery cannot be retried.
     throw new Error("演示模式中没有对应的通知记录");
   };
 }
@@ -94,7 +92,6 @@ function updateChannel(channel: NotificationChannel, body: Record<string, unknow
   if (body.filter && typeof body.filter === "object") channel.filter = structuredClone(body.filter);
   if (body.config && typeof body.config === "object") {
     const config = structuredClone(body.config) as Record<string, unknown>;
-    // Keep the same masked-value convention as the real API. Nothing is sent.
     for (const key of channel.secret_keys) {
       const value = config[key];
       if (value && (typeof value !== "string" || !value.startsWith("__masked__"))) config[key] = "__masked__demo";

@@ -1,5 +1,3 @@
-// TEMPORARY: offline build fallback — uses local Geist fonts instead of Google Fonts.
-// Restore registry.ts.bak after build.
 import localFont from "next/font/local";
 import { GeistPixelSquare } from "geist/font/pixel";
 

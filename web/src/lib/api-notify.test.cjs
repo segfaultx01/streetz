@@ -52,7 +52,6 @@ test("the real demo transport supports notification page loading, editing and de
     "webhook",
     "wecom",
   ]);
-  // These are the reads that crashed the page after /notify/meta returned {}.
   assert.deepEqual(initial.kinds.find((kind) => kind.kind === "dingtalk").secret_keys, ["webhook", "secret"]);
   assert.equal(initial.kinds.find((kind) => kind.kind === "feishu").default_rate_per_min, 100);
   assert.equal(initial.stats.channels, 0);

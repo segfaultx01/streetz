@@ -50,15 +50,13 @@ function fmtTime(ts: string | undefined, ui: UITranslate) {
   });
 }
 
-// ── Tree node ──────────────────────────────────────────────────────────────
 interface TreeNode {
   name: string;
-  path: string; // relative to skill root, dirs WITHOUT trailing slash
+  path: string;
   type: "file" | "dir";
   children: TreeNode[];
 }
 
-// Backend returns dirs as "scripts/" (trailing slash) and files as "scripts/a.py".
 function buildTree(entries: string[]): TreeNode[] {
   const root: TreeNode[] = [];
   const dirMap = new Map<string, TreeNode>();
@@ -82,10 +80,8 @@ function buildTree(entries: string[]): TreeNode[] {
 
   for (const entry of [...entries].sort()) {
     if (entry.endsWith("/")) {
-      // Explicit directory entry — ensure the node exists (may already be created)
       ensureDir(entry.slice(0, -1), root);
     } else {
-      // File — ensure parent dirs exist, then push file node
       const parts = entry.split("/");
       let nodes = root;
       let cur = "";
@@ -106,8 +102,6 @@ function buildTree(entries: string[]): TreeNode[] {
   return root;
 }
 
-// sortNodes orders every level like a file explorer: directories before files,
-// then case-insensitive by name. Recurses into children.
 function sortNodes(nodes: TreeNode[]): void {
   nodes.sort((a, b) => {
     if (a.type !== b.type) return a.type === "dir" ? -1 : 1;
@@ -118,7 +112,6 @@ function sortNodes(nodes: TreeNode[]): void {
   }
 }
 
-// ── State types ───────────────────────────────────────────────────────────
 type Selected = { skill: string; path: null } | { skill: string; path: string };
 
 type Creating = {
@@ -133,10 +126,6 @@ type PendingDelete =
   | { kind: "dir"; skill: string; path: string }
   | null;
 
-// ── Overview (empty-state) ──────────────────────────────────────────────────
-// Shown when nothing is selected: a library-wide snapshot from data already loaded
-// (the skill list carries per-skill usage; missing is fetched alongside). No extra
-// requests — this is pure aggregation over props.
 function SkillsOverview({
   skills,
   missing,
@@ -203,7 +192,7 @@ function SkillsOverview({
         <p className="text-muted-foreground text-sm">{ui("screen.d7c468851a8915")}</p>
       </div>
 
-      {/* 指标卡 */}
+      { }
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         {stats.map((s) => (
           <div key={s.label} className="rounded-lg border p-3">
@@ -214,7 +203,7 @@ function SkillsOverview({
         ))}
       </div>
 
-      {/* 调用排行 */}
+      { }
       <div className="space-y-2">
         <Label className="text-xs text-muted-foreground">{ui("screen.f6065099ba98a4")}</Label>
         {agg.ranked.length === 0 ? (
@@ -249,7 +238,7 @@ function SkillsOverview({
       </div>
 
       <div className="grid gap-6 sm:grid-cols-2">
-        {/* 最近调用 */}
+        { }
         <div className="space-y-2">
           <Label className="text-xs text-muted-foreground">{ui("screen.90c70831c051f0")}</Label>
           {agg.recent.length === 0 ? (
@@ -275,7 +264,7 @@ function SkillsOverview({
           )}
         </div>
 
-        {/* 未使用（可清理 / 需曝光） */}
+        { }
         <div className="space-y-2">
           <Label className="text-xs text-muted-foreground">
             {ui("screen.45049ff841de2e")}
@@ -309,7 +298,6 @@ function SkillsOverview({
   );
 }
 
-// ── Page ──────────────────────────────────────────────────────────────────
 export default function SkillsPage() {
   const { ui, liveUI } = useUITranslation();
 
@@ -319,20 +307,16 @@ export default function SkillsPage() {
   const [visibility, setVisibility] = React.useState<Record<string, string[]>>({});
   const [expanded, setExpanded] = React.useState<Set<string>>(new Set());
 
-  // file editor
   const [fileContent, setFileContent] = React.useState("");
   const [fileLoading, setFileLoading] = React.useState(false);
   const [dirty, setDirty] = React.useState(false);
   const [saving, setSaving] = React.useState(false);
 
-  // inline create — using a ref to avoid stale closure in onBlur
   const [creating, setCreating] = React.useState<Creating>(null);
   const [newEntryName, setNewEntryName] = React.useState("");
   const inlineRef = React.useRef<HTMLInputElement>(null);
-  // cancelRef prevents onBlur from committing when Escape was pressed
   const cancelRef = React.useRef(false);
 
-  // new skill dialog
   const [newOpen, setNewOpen] = React.useState(false);
   const [newName, setNewName] = React.useState("");
   const [newDesc, setNewDesc] = React.useState("");
@@ -346,20 +330,15 @@ export default function SkillsPage() {
   const [uploading, setUploading] = React.useState(false);
   const uploadRef = React.useRef<HTMLInputElement>(null);
 
-  // skill detail — MCP edit state (optimistic, rolls back on error)
   const [detailMcps, setDetailMcps] = React.useState<string[]>([]);
 
-  // delete confirmation
   const [pendingDelete, setPendingDelete] = React.useState<PendingDelete>(null);
   const [deleting, setDeleting] = React.useState(false);
 
-  // 调用统计：列表页的次数/最近调用随 api.skills() 一起回来；选中某个 skill 时再拉它的
-  // 最近调用明细。missing = 被点名但不存在的 skill（想用但没有）。
   const [usageCalls, setUsageCalls] = React.useState<SkillCall[]>([]);
   const [usageLoading, setUsageLoading] = React.useState(false);
   const [missing, setMissing] = React.useState<MissingSkill[]>([]);
 
-  // ── Data ──────────────────────────────────────────────────────────────────
   const load = React.useCallback(() => {
     api
       .agents()
@@ -391,7 +370,6 @@ export default function SkillsPage() {
     load();
   }, [load]);
 
-  // ── Upload a .zip skill ───────────────────────────────────────────────────
   async function uploadZip(file: File, overwrite = false) {
     setUploading(true);
     try {
@@ -400,7 +378,6 @@ export default function SkillsPage() {
       load();
     } catch (e) {
       const msg = (e as Error).message;
-      // offer overwrite when the skill already exists
       if (!overwrite && msg.includes("已存在")) {
         if (window.confirm(ui("screen.436a4f11e30505", { v0: msg }))) {
           await uploadZip(file, true);
@@ -415,25 +392,22 @@ export default function SkillsPage() {
   }
   function onUploadPick(e: React.ChangeEvent<HTMLInputElement>) {
     const f = e.target.files?.[0];
-    e.target.value = ""; // reset so picking the same file again re-fires
+    e.target.value = "";
     if (f) uploadZip(f);
   }
 
   React.useEffect(() => {
     if (creating) {
-      // Small timeout so the element is actually in the DOM before focusing
       setTimeout(() => inlineRef.current?.focus(), 20);
     }
   }, [creating]);
 
-  // Sync detail-panel MCP state when the selected skill changes.
   React.useEffect(() => {
     if (!selected || selected.path !== null) return;
     const sk = skills.find((s) => s.name === selected.skill);
     setDetailMcps(sk?.mcps ?? []);
   }, [selected, skills]);
 
-  // Recent calls for the selected skill (detail panel only).
   React.useEffect(() => {
     if (!selected || selected.path !== null) {
       setUsageCalls([]);
@@ -465,7 +439,6 @@ export default function SkillsPage() {
       .finally(() => setFileLoading(false));
   }, [selected, liveUI]);
 
-  // ── Expand helpers ────────────────────────────────────────────────────────
   function toggleExpanded(key: string) {
     setExpanded((prev) => {
       const next = new Set(prev);
@@ -489,7 +462,6 @@ export default function SkillsPage() {
     });
   }
 
-  // ── Inline create ─────────────────────────────────────────────────────────
   function startCreate(skill: string, inDir: string, kind: "file" | "dir") {
     cancelRef.current = false;
     ensureExpanded(skill, inDir);
@@ -497,8 +469,6 @@ export default function SkillsPage() {
     setNewEntryName("");
   }
 
-  // Use a ref snapshot so commitCreate reads the latest creating value
-  // without depending on potentially stale closure state.
   const creatingRef = React.useRef<Creating>(null);
   React.useEffect(() => {
     creatingRef.current = creating;
@@ -600,7 +570,6 @@ export default function SkillsPage() {
       toast.success(`${mcpOn ? ui("screen.748cd875b23a81") : ui("screen.4dbadd1cd027af")}「${mcpName}」`);
       load();
     } catch (e) {
-      // roll back on error
       setDetailMcps(detailMcps);
       toast.error(ui("screen.37cdfdb143a7a8") + (e as Error).message);
     }
@@ -643,7 +612,6 @@ export default function SkillsPage() {
         mcps: newMcps.length ? newMcps : undefined,
         instructions: newInst.trim() || undefined,
       });
-      // apply initial visibility (fire-and-forget per agent; best-effort)
       await Promise.all(newVisibility.map((id) => api.toggleSkillVisibility(id, name, true)));
       toast.success(ui("screen.ff3e72df586a5b"));
       setNewOpen(false);
@@ -662,8 +630,6 @@ export default function SkillsPage() {
     }
   }
 
-  // ── Inline input JSX helper (NOT a React component — avoids remount on re-render) ──
-  // Defined as a plain function returning JSX so React never sees a new component type.
   function inlineInputJSX(indent: number) {
     return (
       <div key="__inline_create__" className="flex items-center gap-1 py-0.5 pr-2" style={{ paddingLeft: indent }}>
@@ -693,10 +659,7 @@ export default function SkillsPage() {
     );
   }
 
-  // ── Recursive tree renderer ───────────────────────────────────────────────
   function renderTree(nodes: TreeNode[], skill: string, depth: number): React.ReactNode {
-    // depth+1: the skill root sits at 8px (px-2); its children indent one step
-    // further in so the tree reads as nested under the skill folder.
     const baseIndent = 8 + (depth + 1) * 14;
     return nodes.map((node) => {
       if (node.type === "dir") {
@@ -718,7 +681,7 @@ export default function SkillsPage() {
               <span className="min-w-0 flex-1 truncate" title={node.path}>
                 {node.name}
               </span>
-              {/* Absolute so a long name can never push the actions out of view */}
+              { }
               <span className="absolute inset-y-0 right-1 hidden items-center gap-0.5 rounded bg-muted pl-1 group-hover:flex">
                 <Button
                   size="icon"
@@ -768,7 +731,6 @@ export default function SkillsPage() {
         );
       }
 
-      // file node
       const isSelected = selected?.skill === skill && selected.path === node.path;
       return (
         <div
@@ -817,7 +779,7 @@ export default function SkillsPage() {
           <h1 className="text-sm font-semibold leading-tight">Skill</h1>
           <p className="text-muted-foreground text-xs">{ui("screen.123b6f895deb73")}</p>
         </div>
-        {/* 缺口清单：agent 点名调用、但库里没有的 skill —— 直接是该补什么的依据。 */}
+        { }
         {missing.length > 0 && (
           <Popover>
             <PopoverTrigger asChild>
@@ -846,7 +808,7 @@ export default function SkillsPage() {
         )}
       </div>
       <div className="flex flex-1 overflow-hidden">
-        {/* ── 左侧文件树 ── */}
+        { }
         <div className="flex w-64 shrink-0 flex-col border-r">
           <div className="flex flex-col gap-2 border-b p-2">
             <Button size="sm" variant="outline" className="w-full" onClick={() => setNewOpen(true)}>
@@ -872,9 +834,7 @@ export default function SkillsPage() {
               {uploading ? ui("screen.ce1c9d61565f62") : ui("screen.917d83f91921ee")}
             </Button>
           </div>
-          {/* Radix viewport wraps children in a display:table div that grows with
-              content — force it to block so long names truncate instead of
-              widening the rows past the sidebar. */}
+          { }
           <ScrollArea className="flex-1 [&>[data-slot=scroll-area-viewport]>div]:!block">
             <div className="p-1">
               {skills.map((s) => {
@@ -883,7 +843,7 @@ export default function SkillsPage() {
                 const isSkillSelected = selected?.skill === s.name && selected.path === null;
                 return (
                   <div key={s.name}>
-                    {/* skill 根节点 */}
+                    { }
                     <div
                       className={cn(
                         "group relative flex cursor-pointer select-none items-center gap-1 rounded px-2 py-1 text-sm",
@@ -958,7 +918,7 @@ export default function SkillsPage() {
                       </span>
                     </div>
 
-                    {/* 展开：递归文件树 */}
+                    { }
                     {isOpen && (
                       <>
                         {renderTree(tree, s.name, 0)}
@@ -976,7 +936,7 @@ export default function SkillsPage() {
           </ScrollArea>
         </div>
 
-        {/* ── 右侧面板 ── */}
+        { }
         <div className="flex flex-1 flex-col overflow-auto p-4">
           {!selected && (
             <SkillsOverview
@@ -1007,11 +967,9 @@ export default function SkillsPage() {
                 </div>
               </div>
 
-              {/* 左右分栏：配置（MCP/可见性）在左为主，调用统计在右为辅。
-                  lg 以下放不下时用 flex-row-reverse 回落到单列——统计因 DOM 顺序在前，
-                  窄屏时自然落到配置上方（与改版前的上下顺序一致）。 */}
+              { }
               <div className="flex flex-col gap-6 lg:flex-row-reverse lg:items-start">
-                {/* ── 右侧：调用统计 ── */}
+                { }
                 <div className="space-y-2 lg:w-80 lg:shrink-0">
                   <Label className="text-xs text-muted-foreground">{ui("screen.7a3cec4ca715de")}</Label>
                   <div className="grid grid-cols-3 gap-2">
@@ -1074,7 +1032,7 @@ export default function SkillsPage() {
                   )}
                 </div>
 
-                {/* ── 左侧：关联 MCP + 可见性 ── */}
+                { }
                 <div className="space-y-5 lg:min-w-0 lg:flex-1">
                   <div className="space-y-2">
                     <Label className="text-xs text-muted-foreground">
@@ -1147,7 +1105,7 @@ export default function SkillsPage() {
         </div>
       </div>
 
-      {/* ── 删除二次确认 ── */}
+      { }
       <AlertDialog
         open={!!pendingDelete}
         onOpenChange={(o) => {
@@ -1184,7 +1142,7 @@ export default function SkillsPage() {
         </AlertDialogContent>
       </AlertDialog>
 
-      {/* ── 新建 Skill 对话框 ── */}
+      { }
       <Sheet open={newOpen} onOpenChange={setNewOpen}>
         <SheetContent side="right" className="flex w-full flex-col gap-0 data-[side=right]:sm:max-w-xl">
           <SheetHeader className="px-4 pt-4">
@@ -1211,7 +1169,7 @@ export default function SkillsPage() {
               </TabsTrigger>
             </TabsList>
 
-            {/* 基本信息 */}
+            { }
             <TabsContent
               value="basic"
               className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pb-4 pt-4 data-[state=inactive]:hidden"
@@ -1276,7 +1234,7 @@ export default function SkillsPage() {
               </div>
             </TabsContent>
 
-            {/* 关联 MCP */}
+            { }
             <TabsContent value="mcp" className="overflow-y-auto px-4 pb-4 pt-4 data-[state=inactive]:hidden">
               <p className="mb-3 text-xs text-muted-foreground">{ui("screen.09dfded07c3ca4")}</p>
               {mcpOptions.length === 0 ? (
@@ -1298,7 +1256,7 @@ export default function SkillsPage() {
               )}
             </TabsContent>
 
-            {/* 可见性 */}
+            { }
             <TabsContent value="visibility" className="overflow-y-auto px-4 pb-4 pt-4 data-[state=inactive]:hidden">
               <p className="mb-3 text-xs text-muted-foreground">{ui("screen.5c626149b405dc")}</p>
               {agents.length === 0 ? (

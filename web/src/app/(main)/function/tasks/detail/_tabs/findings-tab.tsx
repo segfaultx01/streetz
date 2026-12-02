@@ -186,7 +186,6 @@ export function FindingsTab({ taskId }: { taskId: string }) {
           if (active) setFindings(fs);
         })
         .catch(() => {
-          // Keep the last successful snapshot during transient refresh failures.
         });
     };
     load();
@@ -216,7 +215,6 @@ export function FindingsTab({ taskId }: { taskId: string }) {
   const [reviewing, setReviewing] = React.useState(false);
   const [reviewRefreshKey, setReviewRefreshKey] = React.useState(0);
 
-  // Discover inherited sources before filtering; finding-cases owns folder matching.
   const taskFindings = findings.filter((f) => f.task_id === taskId || f.inherited);
   const ownFindingsCount = taskFindings.filter((f) => !f.inherited).length;
   const items = filterAndSortFindings(taskFindings, severity, sortPreference, query);

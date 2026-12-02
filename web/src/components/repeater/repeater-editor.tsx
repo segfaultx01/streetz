@@ -74,8 +74,6 @@ export function RepeaterEditor({ tab }: { tab: RepeaterTab }) {
       const { httpVersion: _version, ...parts } = parseRawRequest(rawRequest, targetOrigin);
       updateTab(tab.id, { ...parts, rawRequest, targetOrigin });
     } catch {
-      // Preserve incomplete first lines and headers as drafts without rewriting
-      // the text or moving the caret. Validate only when the user sends.
       updateTab(tab.id, { rawRequest, targetOrigin });
     }
   }

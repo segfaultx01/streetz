@@ -24,13 +24,13 @@ export function ThemeSwitcher() {
 
   return (
     <Button size="icon" onClick={cycleTheme} aria-label={t("theme.cycle", { theme: t(`theme.${themeMode}`) })}>
-      {/* SYSTEM */}
+      { }
       <Monitor className="hidden [html[data-theme-mode=system]_&]:block" />
 
-      {/* DARK (resolved) */}
+      { }
       <Sun className="hidden dark:block [html[data-theme-mode=system]_&]:hidden" />
 
-      {/* LIGHT (resolved) */}
+      { }
       <Moon className="block dark:hidden [html[data-theme-mode=system]_&]:hidden" />
     </Button>
   );

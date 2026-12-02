@@ -5,8 +5,6 @@ import { extractHttpHost, type RepeaterInitial } from "./repeater-http";
 export const STORAGE_KEY = "artex_repeater_workspace_v1";
 export const MAX_HISTORY = 20;
 export const MAX_RESPONSE_CHARS = 256 * 1024;
-// Count UTF-16 storage bytes (two per code unit), reserving headroom below 5 MiB
-// for the storage key and other browser preferences.
 export const MAX_STORAGE_BYTES = 4 * 1024 * 1024;
 export const DEFAULT_GROUP_ID = "default";
 
@@ -49,7 +47,6 @@ export type TabOptions = { groupId?: string; title?: string; activate?: boolean 
 let fallbackIdSequence = 0;
 
 export function newId(): string {
-  // Local workspace IDs must also work on HTTP LAN origins without randomUUID.
   return (
     globalThis.crypto?.randomUUID?.() ??
     `repeater-${Date.now().toString(36)}-${(++fallbackIdSequence).toString(36)}-${Math.random().toString(36).slice(2, 10)}`
@@ -128,7 +125,6 @@ export function serializeWorkspace(workspace: RepeaterWorkspace, maxBytes = MAX_
   };
   let json = JSON.stringify(saved);
   const size = () => json.length * 2;
-  // Remove the oldest send globally, including its request snapshot, first.
   const oldest = saved.tabs
     .flatMap((tab) => tab.history.map((entry) => ({ tab, entry })))
     .sort((a, b) => a.entry.at.localeCompare(b.entry.at));
@@ -142,7 +138,6 @@ export function serializeWorkspace(workspace: RepeaterWorkspace, maxBytes = MAX_
     if (tab.response) tab.response = truncateResponse(tab.response, 0);
     json = JSON.stringify(saved);
   }
-  // Drafts are never silently discarded, even when drafts alone exceed the soft budget.
   return json;
 }
 

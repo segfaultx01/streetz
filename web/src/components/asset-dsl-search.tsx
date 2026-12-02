@@ -7,9 +7,6 @@ import { Input } from "@/components/ui/input";
 import { type UITranslate, useUITranslation } from "@/i18n/use-ui-translation";
 import { cn } from "@/lib/utils";
 
-// ── DSL autocomplete ──────────────────────────────────────────────────────────
-// Shared by the global asset view (/function/assets) and the per-task 测试资产
-// search, so both search boxes behave and look identical.
 
 const DSL_FIELDS = (ui: UITranslate): { name: string; desc: string; ops: { op: string; desc: string }[] }[] => [
   {
@@ -188,15 +185,12 @@ interface DslSuggestion {
 
 function getDslSuggestions(text: string, cursor: number, ui: UITranslate): DslSuggestion[] {
   const before = text.slice(0, cursor);
-  // Current token: non-whitespace, non-paren run ending at cursor
   const tokenMatch = before.match(/([^\s()]*$)/);
   const currentToken = tokenMatch?.[1] ?? "";
   const tokenStart = cursor - currentToken.length;
 
-  // Token already contains field+operator → typing a value, no suggestions
   if (/^[a-z_]+(==|!=|>=|<=|=|>|<)/.test(currentToken)) return [];
 
-  // Complete known field name → suggest operators for that field
   const exactField = DSL_FIELDS(ui).find((f) => f.name === currentToken.toLowerCase());
   if (exactField) {
     return exactField.ops.map(({ op, desc }) => ({
@@ -209,11 +203,9 @@ function getDslSuggestions(text: string, cursor: number, ui: UITranslate): DslSu
     }));
   }
 
-  // Everything before the current token (trimmed)
   const beforeToken = before.slice(0, tokenStart).trimEnd();
   const afterExpression = beforeToken.length > 0 && !/\b(AND|OR)\s*$/i.test(beforeToken) && !beforeToken.endsWith("(");
 
-  // Current token is a prefix of AND/OR and follows a complete expression
   if (/^(a|an|and|o|or)$/i.test(currentToken) && afterExpression) {
     return LOGIC_OPS(ui)
       .filter((l) => l.label.startsWith(currentToken.toUpperCase()))
@@ -227,7 +219,6 @@ function getDslSuggestions(text: string, cursor: number, ui: UITranslate): DslSu
       }));
   }
 
-  // No current token, after a complete expression → suggest AND/OR
   if (!currentToken && afterExpression) {
     return LOGIC_OPS(ui).map(({ label, desc }) => ({
       kind: "logic",
@@ -239,7 +230,6 @@ function getDslSuggestions(text: string, cursor: number, ui: UITranslate): DslSu
     }));
   }
 
-  // Default: suggest fields filtered by prefix
   const prefix = currentToken.toLowerCase();
   return DSL_FIELDS(ui)
     .filter((f) => f.name.startsWith(prefix))
@@ -264,9 +254,6 @@ const KIND_STYLE: Record<string, string> = {
   logic: "text-emerald-500 dark:text-emerald-400",
 };
 
-// AssetDslSearch is the shared DSL search box: a monospace input with a
-// field/operator/logic autocomplete popover and a status line ("找到 N 条" /
-// error / loading). Used by both the global asset view and the per-task view.
 export function AssetDslSearch({
   query,
   onChange,
@@ -306,7 +293,6 @@ export function AssetDslSearch({
   const apply = React.useCallback(
     (s: DslSuggestion) => {
       const cursor = inputRef.current?.selectionStart ?? query.length;
-      // use cursor for logic-kind (insert at cursor), replaceStart/End for others
       const adjusted: DslSuggestion =
         s.kind === "logic" && !query.slice(s.replaceStart, s.replaceEnd)
           ? { ...s, replaceStart: cursor, replaceEnd: cursor }
