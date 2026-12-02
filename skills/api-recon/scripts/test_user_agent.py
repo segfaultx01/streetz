@@ -14,7 +14,6 @@ from unittest.mock import patch
 
 
 SCRIPTS = Path(__file__).resolve().parent
-# Keep the offline fixtures independent of the runner's outbound/recording proxy.
 DIRECT_ENV = {"no_proxy": "*", "NO_PROXY": "*"}
 
 

@@ -146,7 +146,7 @@ function InterceptCard({ step, getDetail }: { step: Activity; getDetail: (seq: n
   }, [step.summary]);
 
   const toolName = React.useMemo(() => {
-    const m = /工具\s+(\S+)\s+请求/.exec(step.summary);
+    const m = /^(?:Tool|工具)\s+(\S+)\s+(?:requests|请求)/.exec(step.summary);
     return m ? m[1] : step.summary;
   }, [step.summary]);
 
@@ -481,7 +481,7 @@ function MessageBlock({
     };
   }, [open, detailKey, group.steps, getDetail]);
 
-  const detail = parts?.map((part) => `【${translate(kindKey(part.kind))}】\n${part.text}`).join("\n\n") ?? null;
+  const detail = parts?.map((part) => `[${translate(kindKey(part.kind))}]\\n${part.text}`).join("\n\n") ?? null;
 
   function toggle() {
     setOpen((o) => !o);

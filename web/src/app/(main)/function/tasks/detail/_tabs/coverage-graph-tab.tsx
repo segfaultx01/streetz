@@ -943,7 +943,7 @@ function GraphInner({ taskId, coverageEnabled = true }: { taskId: string; covera
     };
   }, [applyData, isCurrentGraph, syncViewport, liveUI]);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: sig 是刻意的重排触发依赖
+  // biome-ignore lint/correctness/useExhaustiveDependencies: sig is a deliberate re-ordering trigger
   React.useEffect(() => {
     applyData();
   }, [sig, applyData]);

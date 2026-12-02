@@ -15,13 +15,13 @@ export const ASSET_INTERCEPT_KIND_OPTIONS: {
   label: string;
   placeholder: string;
 }[] = [
-  { value: "exact_domain", label: "域名(全等)", placeholder: "example.gov.cn" },
-  { value: "exact_ip", label: "IP(全等)", placeholder: "203.0.113.10" },
-  { value: "exact_url", label: "URL(全等)", placeholder: "https://example.com/login" },
-  { value: "fuzzy_domain", label: "域名(模糊)", placeholder: ".gov.cn" },
-  { value: "fuzzy_ip", label: "IP(模糊)", placeholder: "203.0.113." },
-  { value: "fuzzy_url", label: "URL(模糊)", placeholder: "/admin" },
-  { value: "cidr", label: "CIDR 网段", placeholder: "192.168.0.0/16" },
+  { value: "exact_domain", label: "Domain (exact)", placeholder: "example.gov.cn" },
+  { value: "exact_ip", label: "IP (exact)", placeholder: "203.0.113.10" },
+  { value: "exact_url", label: "URL (exact)", placeholder: "https://example.com/login" },
+  { value: "fuzzy_domain", label: "Domain (contains)", placeholder: ".gov.cn" },
+  { value: "fuzzy_ip", label: "IP (contains)", placeholder: "203.0.113." },
+  { value: "fuzzy_url", label: "URL (contains)", placeholder: "/admin" },
+  { value: "cidr", label: "CIDR subnet", placeholder: "192.168.0.0/16" },
 ];
 
 export function AssetInterceptRulesEditor({
@@ -46,7 +46,7 @@ export function AssetInterceptRulesEditor({
       {value.map((r, i) => {
         const ph = ASSET_INTERCEPT_KIND_OPTIONS.find((o) => o.value === r.kind)?.placeholder ?? "";
         return (
-          // biome-ignore lint/suspicious/noArrayIndexKey: 行无稳定 id，按索引受控即可
+          // biome-ignore lint/suspicious/noArrayIndexKey: rows have no stable id, the index is controlled
           <div key={i} className="flex items-center gap-2">
             <NativeSelect
               size="sm"

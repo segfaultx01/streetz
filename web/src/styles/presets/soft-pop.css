@@ -1,7 +1,3 @@
-/* 
-label: Soft Pop
-value: soft-pop 
-*/
 
 :root[data-theme-preset="soft-pop"] {
   --radius: 1rem;

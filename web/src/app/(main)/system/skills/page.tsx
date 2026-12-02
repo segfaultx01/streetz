@@ -378,7 +378,7 @@ export default function SkillsPage() {
       load();
     } catch (e) {
       const msg = (e as Error).message;
-      if (!overwrite && msg.includes("已存在")) {
+      if (!overwrite && msg.includes("Already exists")) {
         if (window.confirm(ui("screen.436a4f11e30505", { v0: msg }))) {
           await uploadZip(file, true);
           return;
@@ -567,7 +567,7 @@ export default function SkillsPage() {
     setDetailMcps(next);
     try {
       await api.updateSkillMeta(skillName, { mcps: next });
-      toast.success(`${mcpOn ? ui("screen.748cd875b23a81") : ui("screen.4dbadd1cd027af")}「${mcpName}」`);
+      toast.success(`${mcpOn ? ui("screen.748cd875b23a81") : ui("screen.4dbadd1cd027af")}“${mcpName}"`);
       load();
     } catch (e) {
       setDetailMcps(detailMcps);
@@ -1227,7 +1227,7 @@ export default function SkillsPage() {
                 <Textarea
                   id="sk-inst"
                   className="min-h-40 flex-1 resize-none font-mono text-sm leading-relaxed"
-                  placeholder={"## 执行方法\n\n1. 先探测错误\n2. 区分盲注类型\n\n脚本放 scripts/ 目录。"}
+                  placeholder={"## Exploitation Method\n\n1. Probe for errors first\n2. Distinguish the blind injection type\n\nPut scripts in the scripts/ directory."}
                   value={newInst}
                   onChange={(e) => setNewInst(e.target.value)}
                 />

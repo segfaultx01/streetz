@@ -435,7 +435,7 @@ func (d *DB) UpdateFindingCaseReport(ctx context.Context, cid, version int64, ti
 		if err != nil {
 			return err
 		}
-		_, err = tx.Exec(`INSERT INTO finding_case_events(case_id,action,actor,reason) VALUES($1,'report_updated','reporter',$2)`, cid, "Unified report updated; severity rationale:"+reason)
+		_, err = tx.Exec(`INSERT INTO finding_case_events(case_id,action,actor,reason) VALUES($1,'report_updated','reporter',$2)`, cid, "Unified report updated; severity rationale: "+reason)
 		return err
 	})
 }

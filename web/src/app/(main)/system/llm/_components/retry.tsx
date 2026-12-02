@@ -211,7 +211,7 @@ export function RetryRuleFields({
       {!compact && (
         <p className="text-muted-foreground text-xs">
           {ui("screen.9a44a0eae5441a")}
-          {meta.offHint}。
+          {meta.offHint}.
         </p>
       )}
     </div>

@@ -62,7 +62,7 @@ func scriptReferencesBounded(command, dir string, depth int, remaining *int) []s
 	}
 	tree, err := syntax.NewParser().Parse(strings.NewReader(command), "review")
 	if err != nil {
-		return []scriptReference{{problem: "Unable to statically parse current Shell command:" + err.Error()}}
+		return []scriptReference{{problem: "Unable to statically parse current Shell command: " + err.Error()}}
 	}
 	var refs []scriptReference
 	sourceInputs := map[*syntax.CallExpr]reviewSourceInput{}

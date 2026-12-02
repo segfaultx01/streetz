@@ -558,7 +558,7 @@ function ProfileSheet({
             {format === "jev" && (
               <p className="text-muted-foreground text-xs">
                 {ui("screen.2b226df50885ba")}
-                <code className="font-mono">jev-latest</code>。
+                <code className="font-mono">jev-latest</code>.
               </p>
             )}
           </div>
@@ -869,7 +869,7 @@ export default function LLMPage() {
             {profiles.map((p) => {
               const h = healthOf(p, health.get(p.id), ui);
               return (
-                // biome-ignore lint/a11y/useSemanticElements: 卡片内含自己的操作按钮，用原生 <button> 会造成按钮嵌套（非法 HTML）
+                // biome-ignore lint/a11y/useSemanticElements: the card contains its own action buttons, a native <button> would nest buttons (invalid HTML)
                 <Card
                   key={p.id}
                   role="button"

@@ -78,7 +78,6 @@ def parse_user_route_auth(txt, route_map):
         m = re.search(r'userRouteAuth=(\{[A-Z_0-9]+:\{url:', txt)
         if not m:
             return None, {}
-        # greedy fallback — trim at next webpack module
         body = m.group(1)
         end = body.rfind('}')
         obj_src = body[: end + 1] if end > 0 else body

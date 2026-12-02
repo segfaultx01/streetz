@@ -64,7 +64,7 @@ def fetch(url, cookie, user_agent_value=None):
     if cookie: h["Cookie"] = cookie
     try:
         opener = urllib.request.build_opener(urllib.request.HTTPSHandler(context=CTX))
-        opener.addheaders = []  # Do not reintroduce Python-urllib's default UA.
+        opener.addheaders = []
         with opener.open(urllib.request.Request(url, headers=h), timeout=20) as r:
             ct = r.headers.get("Content-Type", "")
             if "html" not in ct and "xml" not in ct: return "", ct
@@ -89,7 +89,6 @@ class Page(HTMLParser):
         elif tag in ("input", "select", "textarea", "button") and self._cur is not None:
             n = a.get("name")
             if n: self._cur["params"].append(n)
-        # ajax-ish handlers
         for v in a.values():
             for m in re.findall(r'''["'](/[^"']{2,120})["']''', v or ""):
                 if API_HINT.search(m): self.inline.append(m)

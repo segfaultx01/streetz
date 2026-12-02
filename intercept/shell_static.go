@@ -405,7 +405,7 @@ func generatedScriptWrites(stmt *syntax.Stmt, args []*syntax.Word, dir string, t
 			}
 			old, err := readScript(writes[0].path)
 			if err != nil && !os.IsNotExist(err) {
-				writes[0].problem = "Unable to read script content before append:" + err.Error()
+				writes[0].problem = "Unable to read script content before append: " + err.Error()
 				return writes
 			}
 			content = string(old) + content

@@ -495,7 +495,7 @@ function SyncResult({ result }: { result: Awaited<ReturnType<typeof api.ssSync>>
       {result.companies && result.companies.length > 0 && (
         <p className="text-muted-foreground">
           {ui("screen.6af39b434c2a70")}
-          {result.companies.join("、")}
+          {result.companies.join(",")}
         </p>
       )}
       {result.warnings && result.warnings.length > 0 && (

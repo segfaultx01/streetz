@@ -2040,7 +2040,7 @@
   "builtinAgent.planner.name": "Planner",
   "builtinAgent.mainagent.name": "Main Agent",
   "builtinAgent.worker.name": "Worker",
-  "builtinAgent.auto.name": ["Auto", "Auto"],
+  "builtinAgent.auto.name": "Auto",
   "builtinAgent.asset_mapper.name": "Asset mapper",
   "builtinAgent.pentest.name": "Pentest",
   "builtinAgent.retester.name": "Finding retest",

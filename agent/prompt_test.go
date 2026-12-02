@@ -33,7 +33,7 @@ func TestRenderSystemOverrideAndFallback(t *testing.T) {
 	if !strings.HasPrefix(got, "PLANNER Compromise X") {
 		t.Fatalf("plannerSystem body not honored: %q", got)
 	}
-	if !strings.Contains(got, "Intermediate artifact output convention") || !strings.Contains(got, "/data") {
+	if !strings.Contains(got, "Intermediate Artifact Output Convention") || !strings.Contains(got, "/data") {
 		t.Fatalf("plannerSystem missing code-owned artifact tail: %q", got)
 	}
 
@@ -50,7 +50,7 @@ func TestRenderSystemOverrideAndFallback(t *testing.T) {
 	if strings.Contains(recording, "traffic_refs") {
 		t.Fatalf("worker bypassed shared optional evidence policy: %q", recording)
 	}
-	if !strings.Contains(recording, "Intermediate artifact output convention") {
+	if !strings.Contains(recording, "Intermediate Artifact Output Convention") {
 		t.Fatalf("worker missing artifact tail: %q", recording)
 	}
 	egressOnly := workerSystem("127.0.0.1:8080", "", "/data", "/data")

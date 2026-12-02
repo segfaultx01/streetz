@@ -311,7 +311,7 @@ func (t *ToolSet) insertAssets() actool.CoreTool {
 						raw, _ := json.Marshal(auth)
 						input := db.IntelligenceInput{Kind: "credential", Title: fmt.Sprintf("Credentials for service #%d", id), Content: string(raw), Evidence: fmt.Sprintf("Reported via insert_assets, service asset #%d, source intent #%d", id, t.ownerNode), Confidence: "observed", Status: "unverified", AssetIDs: []int64{id}}
 						if _, err := t.saveIntelligence(ctx, 0, input); err != nil {
-							errs = append(errs, errEntry{Index: i, Error: "Asset saved, credential intelligence not saved:" + err.Error()})
+							errs = append(errs, errEntry{Index: i, Error: "Asset saved, credential intelligence not saved: " + err.Error()})
 						}
 					}
 				}

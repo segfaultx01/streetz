@@ -1,15 +1,15 @@
 import catalog from "./screen-catalog.json";
 import type { UITranslate } from "./use-ui-translation";
 
-const shippedNames: Record<string, string[]> = {
-  goals: "目标拆解器",
-  planner: "规划者",
-  mainagent: "主 Agent",
-  worker: "Work Agent",
+const shippedNames: Record<string, readonly string[]> = {
+  goals: ["Goal decomposition"],
+  planner: ["Planner"],
+  mainagent: ["Main Agent"],
+  worker: ["Worker"],
   auto: ["Auto"],
-  asset_mapper: ["资产梳理"],
-  pentest: ["渗透测试"],
-  retester: ["漏洞复测"],
+  asset_mapper: ["Asset mapper"],
+  pentest: ["Pentest"],
+  retester: ["Finding Retest"],
 };
 
 export function agentDisplayName(agent: { key: string; name: string }, ui: (key: string) => string): string {
@@ -19,7 +19,7 @@ export function agentDisplayName(agent: { key: string; name: string }, ui: (key:
 const shippedDescriptions = new Map(
   Object.entries(catalog)
     .filter(([key]) => key.startsWith("builtinAgentDescription."))
-    .map(([key, pair]) => [pair[0], key]),
+    .map(([key, text]) => [text, key]),
 );
 
 export function agentDisplayDescription(agent: { key: string; description?: string }, ui: UITranslate): string {

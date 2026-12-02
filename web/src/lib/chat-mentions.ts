@@ -1,13 +1,13 @@
 export const mentionKinds = [
-  { kind: "finding", label: "漏洞", alias: "finding", english: "Finding" },
-  { kind: "asset", label: "资产", alias: "asset", english: "Asset" },
-  { kind: "company", label: "企业", alias: "company", english: "Company" },
-  { kind: "endpoint", label: "接口", alias: "api", english: "Endpoint" },
+  { kind: "finding", label: "Finding", alias: "finding", english: "Finding" },
+  { kind: "asset", label: "Assets", alias: "asset", english: "Asset" },
+  { kind: "company", label: "Company", alias: "company", english: "Company" },
+  { kind: "endpoint", label: "Endpoint", alias: "api", english: "Endpoint" },
   { kind: "ip", label: "IP", alias: "ip", english: "IP" },
-  { kind: "app", label: "应用", alias: "app", english: "Application" },
-  { kind: "root_domain", label: "域名", alias: "domain", english: "Root domain" },
-  { kind: "subdomain", label: "子域名", alias: "subdomain", english: "Subdomain" },
-  { kind: "service", label: "服务", alias: "service", english: "Service" },
+  { kind: "app", label: "Application", alias: "app", english: "Application" },
+  { kind: "root_domain", label: "Root domain", alias: "domain", english: "Root domain" },
+  { kind: "subdomain", label: "Subdomain", alias: "subdomain", english: "Subdomain" },
+  { kind: "service", label: "Service", alias: "service", english: "Service" },
 ] as const;
 
 export type MentionKind = (typeof mentionKinds)[number]["kind"];
@@ -52,7 +52,7 @@ export function mentionSearch(query: string) {
 
 export function mentionToken(item: ChatMention) {
   const label = item.label
-    .replace(/[[\]]/g, (char) => (char === "[" ? "（" : "）"))
+    .replace(/[[\]]/g, (char) => (char === "[" ? "(" : ")"))
     .replace(/\s+/g, " ")
     .slice(0, 100);
   return `@[${item.kind}#${item.id} ${label}]`;

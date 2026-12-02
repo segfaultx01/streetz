@@ -31,7 +31,7 @@ export function formatToolDetail(
       const label = translate(part.kind === "command" ? "chatUI.command" : "chatUI.output");
       const status = part.kind === "output" ? (outputIsError ? " ✕" : " ✓") : "";
       const body = part.failed ? translate("chatUI.loadFailed") : part.text || translate("chatUI.empty");
-      return `【${label}${status}】\n${part.kind === "command" ? toolInputText(toolName, body) : body}`;
+      return `[${label}${status}]\\n${part.kind === "command" ? toolInputText(toolName, body) : body}`;
     })
     .join("\n\n");
 }

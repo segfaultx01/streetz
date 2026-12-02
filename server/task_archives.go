@@ -219,13 +219,13 @@ func (s *Server) archiveTask(job *pgdb.TaskArchive) (runErr error) {
 	removePackage = false
 	if trafficStage != nil {
 		if err := trafficStage.Commit(); err != nil {
-			warning := "Archive completed, but cleanup of exclusive Traffic hot storage failed (Archive package can still be restored):" + err.Error()
+			warning := "Archive completed, but cleanup of exclusive Traffic hot storage failed (Archive package can still be restored): " + err.Error()
 			log.Printf("[task-archive] task %s: %s", taskID, warning)
 			_ = s.m.pg.AppendTaskArchiveWarning(job.ID, warning)
 		}
 	}
 	if err := fileStage.commit(); err != nil {
-		warning := "Archive completed, but staging directory cleanup failed:" + err.Error()
+		warning := "Archive completed, but staging directory cleanup failed: " + err.Error()
 		log.Printf("[task-archive] task %s: %s", taskID, warning)
 		_ = s.m.pg.AppendTaskArchiveWarning(job.ID, warning)
 	}

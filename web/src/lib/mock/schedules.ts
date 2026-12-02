@@ -28,7 +28,7 @@ export function createMockSchedules() {
     }
     const match = /^\/schedules\/(\d+)(?:\/(metadata|remark|pause|resume|run-now))?$/.exec(path);
     const item = match ? schedules.get(Number(match[1])) : undefined;
-    if (!item) throw new Error("计划不存在");
+    if (!item) throw new Error("Schedule not found");
     const action = match?.[2];
     if (!action && method === "GET") return structuredClone(item);
     if (!action && method === "DELETE") {
@@ -42,7 +42,7 @@ export function createMockSchedules() {
     }
     if (action === "metadata" && method === "PATCH") {
       const name = String(body.name ?? "").trim();
-      if (!name) throw new Error("计划名称不能为空");
+      if (!name) throw new Error("Schedule name is required");
       item.name = name;
       return structuredClone(item);
     }
@@ -56,46 +56,46 @@ export function createMockSchedules() {
       record(item, item.status);
       return { ok: true, enabled: item.enabled };
     }
-    if (action === "run-now" && method === "POST") throw new Error("演示模式不会执行计划任务，请在实际部署中运行");
-    throw new Error("计划不存在");
+    if (action === "run-now" && method === "POST") throw new Error("Demo mode does not execute schedules. Run this schedule in a deployed instance.");
+    throw new Error("Schedule not found");
   };
 }
 
 function normalize(body: Record<string, unknown>, validTaskIDs: Set<number>): Omit<TaskSchedule, "id" | "status"> {
   const name = String(body.name ?? "").trim();
-  if (!name) throw new Error("计划名称不能为空");
+  if (!name) throw new Error("Schedule name is required");
   const timezone_mode = body.timezone_mode ?? "beijing";
-  if (timezone_mode !== "beijing" && timezone_mode !== "system") throw new Error("时区必须选择北京时间或系统当前时区");
+  if (timezone_mode !== "beijing" && timezone_mode !== "system") throw new Error("Choose Beijing time or the system time zone");
   const schedule_type = body.schedule_type;
-  if (schedule_type !== "once" && schedule_type !== "weekly") throw new Error("规则必须选择一次性或按周");
+  if (schedule_type !== "once" && schedule_type !== "weekly") throw new Error("Choose a one-time or weekly schedule");
   const start_time = String(body.start_time ?? "");
   const end_time = String(body.end_time ?? "");
   const clock = /^([01]\d|2[0-3]):[0-5]\d$/;
-  if (!clock.test(start_time)) throw new Error("开始时间格式不正确，请使用 HH:MM");
-  if (end_time && end_time !== "24:00" && !clock.test(end_time)) throw new Error("结束时间格式不正确，请使用 HH:MM");
+  if (!clock.test(start_time)) throw new Error("Invalid start time. Use HH:MM");
+  if (end_time && end_time !== "24:00" && !clock.test(end_time)) throw new Error("Invalid end time. Use HH:MM");
   const run_date = schedule_type === "once" ? String(body.run_date ?? "") : "";
   const end_date = schedule_type === "once" ? String(body.end_date ?? "") : "";
   const weekdays = schedule_type === "weekly" && Array.isArray(body.weekdays) ? [...body.weekdays] : [];
   if (schedule_type === "once") {
-    if (!validDate(run_date)) throw new Error("开始日期格式不正确");
-    if (end_date && !validDate(end_date)) throw new Error("截止日期格式不正确");
-    if (end_date && end_date < run_date) throw new Error("截止日期不能早于开始日期");
+    if (!validDate(run_date)) throw new Error("Invalid start date");
+    if (end_date && !validDate(end_date)) throw new Error("Invalid end date");
+    if (end_date && end_date < run_date) throw new Error("End date cannot be before start date");
     if (end_date === run_date && end_time && end_time !== "24:00" && end_time <= start_time)
-      throw new Error("同一天的结束时间必须晚于开始时间");
+      throw new Error("End time must be after start time on the same day");
   } else {
-    if (!weekdays.length) throw new Error("按周计划至少选择一天");
+    if (!weekdays.length) throw new Error("Select at least one weekday");
     if (
       weekdays.some((day) => !Number.isInteger(day) || day < 1 || day > 7) ||
       new Set(weekdays).size !== weekdays.length
     )
-      throw new Error("星期选择必须为周一至周日且不能重复");
+      throw new Error("Choose each weekday at most once, from Monday to Sunday");
     weekdays.sort((left, right) => left - right);
   }
   const task_ids = Array.isArray(body.task_ids) ? [...body.task_ids] : [];
-  if (task_ids.length > 100) throw new Error("最多选择100个任务");
+  if (task_ids.length > 100) throw new Error("Select up to 100 tasks");
   if (task_ids.some((id) => !Number.isSafeInteger(id) || id < 1) || new Set(task_ids).size !== task_ids.length)
-    throw new Error("绑定任务编号无效或重复");
-  for (const id of task_ids) if (!validTaskIDs.has(id)) throw new Error(`任务 #${id} 不存在`);
+    throw new Error("Linked task IDs are invalid or duplicated");
+  for (const id of task_ids) if (!validTaskIDs.has(id)) throw new Error(`Task #${id} Does not exist`);
   return {
     name,
     enabled: body.enabled !== false,

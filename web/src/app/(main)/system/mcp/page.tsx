@@ -446,7 +446,7 @@ export default function MCPPage() {
                 <TabsTrigger value="config">{ui("screen.148d195e21b05d")}</TabsTrigger>
                 <TabsTrigger value="tools">
                   {ui("screen.415dd9f106a567")}
-                  {tools.length ? `（${tools.length}）` : ""}
+                  {tools.length ? `(${tools.length})` : ""}
                 </TabsTrigger>
               </TabsList>
               <TabsContent value="config" className="min-h-0 flex-1 overflow-y-auto">

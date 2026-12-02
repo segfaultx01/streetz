@@ -1363,7 +1363,7 @@ function AgentTriggersTab({ agentKey, agent }: { agentKey: string; agent?: Agent
                   <>
                     <div className="line-clamp-1">
                       {ui("screen.7f65c39350283e")}
-                      {t.tool_names.join("、") || ui("screen.fbdda14120c460")}
+                      {t.tool_names.join(",") || ui("screen.fbdda14120c460")}
                     </div>
                     {t.tool_call_message && (
                       <div className="line-clamp-1">

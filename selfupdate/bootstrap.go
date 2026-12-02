@@ -58,14 +58,14 @@ func applyStaged(p Paths) (Action, State) {
 		log.Printf("[update] staged new version failed verification and was discarded; continuing with current version: %v", err)
 		cleanStaged(p)
 		_ = os.Remove(p.Marker)
-		return Continue, State{FailedStage: true, Detail: "new version verification failed and was discarded:" + err.Error()}
+		return Continue, State{FailedStage: true, Detail: "new version verification failed and was discarded: " + err.Error()}
 	}
 
 	if err := swap(p); err != nil {
 		log.Printf("[update] binary swap failed; continuing with current version: %v", err)
 		cleanStaged(p)
 		_ = os.Remove(p.Marker)
-		return Continue, State{FailedStage: true, Detail: "binary swap failed:" + err.Error()}
+		return Continue, State{FailedStage: true, Detail: "binary swap failed: " + err.Error()}
 	}
 
 	m.Attempts = 0
@@ -85,7 +85,7 @@ func confirmOrRollback(p Paths, m marker) (Action, State) {
 		if err := rollback(p); err != nil {
 			log.Printf("[update] new version failed to start %d consecutive times and rollback failed: %v", maxAttempts, err)
 			_ = os.Remove(p.Marker)
-			return Continue, State{Detail: "new version failed to start and rollback failed:" + err.Error()}
+			return Continue, State{Detail: "new version failed to start and rollback failed: " + err.Error()}
 		}
 		log.Printf("[update] new version failed to start %d consecutive times, rolled back to %s, exiting to restart (exit %d)",
 			maxAttempts, orUnknown(m.From), ExitRestart)

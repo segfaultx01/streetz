@@ -412,7 +412,7 @@ func (e *sideTaskModelError) Error() string {
 	if e == nil || e.err == nil {
 		return "Side question model configuration unavailable; check the Task/Main Agent LLM configuration"
 	}
-	return "Side question model configuration unavailable:" + e.err.Error() + ", please check the Task/Main Agent LLM configuration"
+	return "Side question model configuration unavailable: " + e.err.Error() + ", please check the Task/Main Agent LLM configuration"
 }
 
 func (e *sideTaskModelError) Unwrap() error { return e.err }

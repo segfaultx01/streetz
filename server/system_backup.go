@@ -413,7 +413,7 @@ func (s *Server) backupRestore(w http.ResponseWriter, r *http.Request) {
 	manifest, restoreID, err := s.stageBackupUpload(r.Context(), r.Body)
 	if err != nil {
 		log.Printf("[backup] Restore package verification failed: %v", err)
-		writeProductError(w, 400, "backup_invalid", "Invalid Backup package:"+err.Error(), map[string]any{"message": err.Error()})
+		writeProductError(w, 400, "backup_invalid", "Invalid Backup package: "+err.Error(), map[string]any{"message": err.Error()})
 		return
 	}
 	log.Printf("[backup] received Backup (version %s, created at %s); restarting to complete Restore", manifest.Version, manifest.CreatedAt.Format(time.RFC3339))
@@ -566,7 +566,7 @@ func ApplyPendingRestore(dataDir, skillDir string) (*BackupRestoreResult, error)
 		return result, nil
 	}
 	if err := installBackupFiles(pending, dataDir, skillDir, manifest); err != nil {
-		result.Error = "Database restored, but file replacement failed (will continue on next startup):" + err.Error()
+		result.Error = "Database restored, but file replacement failed (will continue on next startup): " + err.Error()
 		log.Printf("[backup] %s", result.Error)
 		return result, err
 	}
@@ -574,7 +574,7 @@ func ApplyPendingRestore(dataDir, skillDir string) (*BackupRestoreResult, error)
 		log.Printf("[backup] failed to clean up old data: %v", err)
 	}
 	if err := os.RemoveAll(pending); err != nil {
-		result.Error = "Restore completed, but failed to clean up staging directory:" + err.Error()
+		result.Error = "Restore completed, but failed to clean up staging directory: " + err.Error()
 		log.Printf("[backup] %s", result.Error)
 		return result, err
 	}

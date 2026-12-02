@@ -264,7 +264,8 @@ func IsQuotaExhaustedMessage(message string) bool {
 		"insufficient balance", "balance is too low", "payment required", "status 402",
 		"gousagelimiterror", "usage limit reached", "usage_limit_reached",
 		"usage limit exceeded", "exceeded your usage limit", "reached your usage limit",
-		"Insufficient balance", "Insufficient quota", "Quota exhausted", "Overdue balance",
+		"insufficient account balance", "insufficient quota", "overdue balance",
+		"余额不足", "额度不足", "额度已用尽", "欠费",
 	}
 	for _, marker := range markers {
 		if strings.Contains(message, marker) {

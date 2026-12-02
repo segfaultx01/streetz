@@ -25,7 +25,7 @@ func enableNoa(opts *agentcore.Options, enabled func() bool, archiveRoot, sessio
 		OnWarn:         onWarn,
 	}); err != nil {
 		if onWarn != nil {
-			onWarn("Failed to enable noa compaction, falling back to built-in compaction:" + err.Error())
+			onWarn("Failed to enable noa compaction, falling back to built-in compaction: " + err.Error())
 		}
 		return
 	}

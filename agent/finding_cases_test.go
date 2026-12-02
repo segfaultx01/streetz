@@ -15,7 +15,7 @@ func TestFindingCaseGuidanceRespectsToolsAndTrafficSwitch(t *testing.T) {
 		tools = append(tools, writeTool(name, name, obj(nil), func(context.Context, json.RawMessage) (actool.Result, error) { return actool.Text("ok"), nil }))
 	}
 	_, guide := findingCaseWorkflow("reporter", tools)
-	if !strings.Contains(guide, "cannot simply take the highest member severity") || !strings.Contains(guide, "standalone report") || !strings.Contains(guide, "AI makes the final decision directly and completes the merge") {
+	if !strings.Contains(guide, "rather than simply taking the highest member severity") || !strings.Contains(guide, "standalone report") || !strings.Contains(guide, "AI makes the final decision directly and completes the merge") {
 		t.Fatal("missing preservation or auto-merge rules")
 	}
 	if strings.Contains(guide, "suggest_finding_merge") {

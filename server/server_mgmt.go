@@ -875,7 +875,7 @@ func (s *Server) pgRefreshMCP(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
 	defer cancel()
 	if err := s.discoverAndCacheMCP(ctx, target); err != nil {
-		writeErr(w, 502, "Tool discovery failed:"+err.Error())
+		writeErr(w, 502, "Tool discovery failed: "+err.Error())
 		return
 	}
 	tools, _ := pg.MCPToolsDetailed(id)
@@ -1241,7 +1241,7 @@ func (s *Server) fsUploadSkill(w http.ResponseWriter, r *http.Request) {
 
 	md, err := readZipEntry(skillMD.f)
 	if err != nil {
-		writeErr(w, 400, "Failed to read SKILL.md:"+err.Error())
+		writeErr(w, 400, "Failed to read SKILL.md: "+err.Error())
 		return
 	}
 	name := skillNameFromFrontmatter(md)
@@ -1253,7 +1253,7 @@ func (s *Server) fsUploadSkill(w http.ResponseWriter, r *http.Request) {
 		name = strings.TrimSuffix(base, path.Ext(base))
 	}
 	if !validSkillName(name) {
-		writeErr(w, 400, "Invalid skill name (from the name field in SKILL.md):"+name+
+		writeErr(w, 400, "Invalid skill name (from the name field in SKILL.md): "+name+
 			"(<=64 characters, must start with a letter, only lowercase letters/digits/hyphens or non-ASCII letters allowed; no spaces, dots, or path separators)")
 		return
 	}
@@ -1261,7 +1261,7 @@ func (s *Server) fsUploadSkill(w http.ResponseWriter, r *http.Request) {
 	skillPath := filepath.Join(s.skillDir, name)
 	overwrite := r.URL.Query().Get("overwrite") == "true"
 	if _, err := os.Stat(skillPath); err == nil && !overwrite {
-		writeErr(w, 409, "Skill already exists:"+name+"(confirm and retry to overwrite)")
+		writeErr(w, 409, "Skill already exists: "+name+"(confirm and retry to overwrite)")
 		return
 	}
 
@@ -1294,7 +1294,7 @@ func (s *Server) fsUploadSkill(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if f.UncompressedSize64 > maxSkillFileBytes {
-			writeErr(w, 400, "File too large:"+rel)
+			writeErr(w, 400, "File too large: "+rel)
 			return
 		}
 		dst := filepath.Join(tmp, clean)
@@ -1335,7 +1335,7 @@ func (s *Server) fsUploadSkill(w http.ResponseWriter, r *http.Request) {
 		_ = os.RemoveAll(skillPath)
 	}
 	if err := os.Rename(tmp, skillPath); err != nil {
-		writeErr(w, 500, "Installation failed:"+err.Error())
+		writeErr(w, 500, "Installation failed: "+err.Error())
 		return
 	}
 	writeJSON(w, 201, map[string]any{"name": name, "files": entries})

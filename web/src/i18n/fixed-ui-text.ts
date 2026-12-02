@@ -6,7 +6,7 @@ const fixedKeys = new Map(Object.entries(catalog).map(([key, text]) => [text, ke
 export function translateFixedUIText(text: string, ui: UITranslate): string {
   const key = fixedKeys.get(text);
   if (key) return ui(key);
-  const limit = /^Up to (\d+) characters$/.exec(text);
+  const limit = /^company scope entry #\d+ (?:raw|normalized) value too long: max (\d+) characters$/.exec(text);
   if (limit) return ui("screen.scopeCharacterLimit", { count: Number(limit[1]) });
   return text;
 }

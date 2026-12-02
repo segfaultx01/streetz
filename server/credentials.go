@@ -196,7 +196,7 @@ func (s *Server) processCredentialJob(parent context.Context, item *db.Intellige
 		kind, summary := "result", "Credential triage completed"
 		isError := result.State == "error"
 		if isError {
-			kind, summary = "text", "Credential triage failed:"+result.Error
+			kind, summary = "text", "Credential triage failed: "+result.Error
 		}
 		_, _ = s.m.pg.AppendConvActivity(conversationID, db.Activity{Worker: db.CredentialAgentKey, Kind: kind, IsError: isError, Summary: summary, Detail: string(detail), InputTokens: intPtr(result.InputTokens), OutputTokens: intPtr(result.OutputTokens)})
 		_ = s.m.pg.TouchConversation(conversationID)

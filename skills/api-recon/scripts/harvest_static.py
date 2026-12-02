@@ -62,7 +62,7 @@ def fetch(url, binary=False, user_agent_value=None):
         ua = user_agent(user_agent_value)
         req = urllib.request.Request(url, headers={"User-Agent": ua} if ua else {})
         opener = urllib.request.build_opener(urllib.request.HTTPSHandler(context=CTX))
-        opener.addheaders = []  # Do not reintroduce Python-urllib's default UA.
+        opener.addheaders = []
         with opener.open(req, timeout=25) as r:
             data = r.read()
             return (data if binary else data.decode("utf-8", "ignore")), r.status
@@ -74,7 +74,6 @@ def origin_of(u):
     p = urllib.parse.urlparse(u)
     return f"{p.scheme}://{p.netloc}"
 
-# ---- chunk manifest parsing -------------------------------------------------
 def matched_block(s, end_brace_idx):
     """Walk back from a '}' index to its matching '{' and return the object body."""
     depth = 0; j = end_brace_idx
@@ -90,14 +89,12 @@ def parse_chunk_maps(js_text):
     """Return list of (publicPath_hint, {id: hash}) for every `}[x]+".js"` map
     (webpack __webpack_require__.u) found in the text."""
     maps = []
-    # publicPath hints in this file: .p="..."  or publicPath="..."
     pubs = re.findall(r'(?:\.p|publicPath)\s*=\s*"([^"]*)"', js_text)
     for m in re.finditer(r'\}\[[A-Za-z_$]\]\s*\+\s*"\.js"', js_text):
         body = matched_block(js_text, m.start())
         pairs = re.findall(r'(\d+):"([0-9a-fA-F]{6,16})"', body)
         if pairs:
             maps.append((pubs, dict(pairs)))
-    # Vite style: __vite__mapDeps map of "assets/xx.js"
     for fn in re.findall(r'"(assets/[^"]+\.js)"', js_text):
         maps.append((["/"], {"__vite__": fn}))
     return maps
@@ -110,7 +107,7 @@ def chunk_urls(base, js_text):
         paths = pubs or ["/assets/", "/"]
         for cid, h in idmap.items():
             if cid == "__vite__":
-                fn = h  # already "assets/xx.js"
+                fn = h
                 for pp in paths:
                     out.add(urllib.parse.urljoin(origin + "/", fn))
                 continue
@@ -121,16 +118,13 @@ def chunk_urls(base, js_text):
                 out.add(f"{bareorigin}{prefix}{cid}.{h}.js")
     return out
 
-# ---- endpoint / route extraction -------------------------------------------
 API_HINT = re.compile(r'/(?:api|rest|service|services|gateway|graphql|v\d|web|admin|backend|open)\b', re.I)
 ASSET_EXT = re.compile(r'\.(js|css|png|jpe?g|svg|gif|woff2?|ttf|ico|map|json|mp4|webp)(\?|$)', re.I)
 
 def extract_endpoints(js_text):
     paths = set()
-    # quoted ('/...'), double-quoted, and backtick template paths
     for m in re.findall(r'''["'`](/[A-Za-z0-9_\-./{}$:]+)["'`]''', js_text):
         paths.add(m)
-    # concatenation heads:  "/api/x/" + var
     for m in re.findall(r'''["'](/[A-Za-z0-9_\-./]+/)["']\s*\+''', js_text):
         paths.add(m)
     api, other = set(), set()
@@ -148,7 +142,6 @@ def extract_routes(js_text):
                 r.add(m)
     return r
 
-# ---- main -------------------------------------------------------------------
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("base"); ap.add_argument("outdir")
@@ -164,7 +157,6 @@ def main():
     open(os.path.join(outdir, "index.html"), "w").write(html)
     origin = origin_of(base)
 
-    # initial scripts from HTML
     srcs = set(re.findall(r'<script[^>]+src="([^"]+\.js[^"]*)"', html))
     srcs |= set(re.findall(r'(?:src|href)="([^"]*\.js)"', html))
     seed = set()
@@ -172,7 +164,7 @@ def main():
         seed.add(s if s.startswith("http") else urllib.parse.urljoin(base, s))
     print(f"[*] {len(seed)} scripts referenced in HTML")
 
-    have = {}  # url -> local path
+    have = {}
     def dl(url):
         fn = os.path.basename(urllib.parse.urlparse(url).path)
         if not fn.endswith(".js"): return None
@@ -186,7 +178,6 @@ def main():
     with ThreadPoolExecutor(max_workers=20) as ex:
         list(ex.map(dl, seed))
 
-    # iteratively expand via chunk manifests (chunks reference more chunks)
     seen_urls = set(have.keys()); frontier = list(have.values())
     rounds = 0
     while frontier and rounds < 6:
@@ -205,7 +196,6 @@ def main():
             list(ex.map(dl, new_urls))
         frontier = [p for p in have.values() if p not in before]
 
-    # retry-once any manifest chunk that 404'd (transient failures are real)
     all_manifest = set()
     for lp in list(have.values()):
         try: all_manifest |= chunk_urls(base, open(lp, encoding="utf-8", errors="ignore").read())
@@ -220,7 +210,6 @@ def main():
 
     print(f"[+] total JS downloaded: {len(have)}")
 
-    # extract from everything
     api, other, routes = set(), set(), set()
     for lp in have.values():
         try: txt = open(lp, encoding="utf-8", errors="ignore").read()

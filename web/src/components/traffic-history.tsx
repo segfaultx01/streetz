@@ -363,7 +363,7 @@ export function TrafficHistory({ taskId }: { taskId?: string }) {
           );
           imported += 1;
         } catch (error) {
-          toast.error(`${flow.host}：${(error as Error).message}`);
+          toast.error(`${flow.host}:${(error as Error).message}`);
         }
       }
       if (imported) {
@@ -890,7 +890,7 @@ export function TrafficHistory({ taskId }: { taskId?: string }) {
                   <span className="font-semibold tabular-nums">{selectedHosts.length}</span>{" "}
                   {ui("screen.796083e945b112")}
                   <span className="font-mono">
-                    {selectedHosts.slice(0, 3).join("、")}
+                    {selectedHosts.slice(0, 3).join(",")}
                     {selectedHosts.length > 3 ? "…" : ""}
                   </span>
                   {ui("screen.0a73ec12397eb2")}

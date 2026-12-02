@@ -303,7 +303,7 @@ func (p *Planner) Plan(ctx context.Context, taskID int64, as *db.AssetStore, ts 
 	situational := renderTriggers(ts, triggers) + renderGraphOverview(tsx.graphOverviewData())
 	tc := taskClockFrom(ctx)
 	if tc.Final {
-		situational += "\n\n[Task endgame wrap-up (special instruction for this round, overriding the regular planning workflow above)]:" + resolveTaskTimeoutWrapup("planner")
+		situational += "\n\n[Task endgame wrap-up (special instruction for this round, overriding the regular planning workflow above)]: " + resolveTaskTimeoutWrapup("planner")
 	}
 	sysBody := plannerSystem(goal, p.workDir, taskDir)
 	if p.wantConstraints() {

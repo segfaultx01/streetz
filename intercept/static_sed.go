@@ -188,7 +188,7 @@ func generatedSedSnapshot(stmt *syntax.Stmt, args []*syntax.Word, dir, target st
 		}
 		raw, err := readScript(source)
 		if err != nil {
-			return "", "Unable to read original script for fixed replacement:" + err.Error(), false
+			return "", "Unable to read original script for fixed replacement: " + err.Error(), false
 		}
 		content = string(raw)
 	}

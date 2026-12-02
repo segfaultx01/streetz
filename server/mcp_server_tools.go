@@ -395,7 +395,7 @@ func (s *Server) mcpSpawnTask(_ context.Context, token *db.APIToken, in json.Raw
 		CompanyIDs: a.CompanyIDs, CategoryID: a.CategoryID,
 		TimeoutSeconds:  a.TimeoutSeconds,
 		SeedFirstIntent: &a.SeedFirstIntent,
-		Remark:          "Created via MCP (access token:" + token.Name + ")",
+		Remark:          "Created via MCP (access token: " + token.Name + ")",
 	}
 	if id := parseProfileID(a.LLMProfileID); id > 0 {
 		req.LLMProfileIDs = []int64{id}

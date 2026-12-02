@@ -1,7 +1,3 @@
-/* 
-label: Brutalist
-value: brutalist 
-*/
 
 :root[data-theme-preset="brutalist"] {
   --radius: 0px;

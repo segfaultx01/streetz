@@ -130,7 +130,7 @@ func (s *Server) pgCreateTaskTemplate(w http.ResponseWriter, r *http.Request) {
 	}
 	rules, err := buildTaskInterceptRules(req.InterceptRules)
 	if err != nil {
-		writeErr(w, http.StatusBadRequest, "Invalid intercept/allow rule:"+err.Error())
+		writeErr(w, http.StatusBadRequest, "Invalid intercept/allow rule: "+err.Error())
 		return
 	}
 	workerCount := 0
@@ -196,7 +196,7 @@ func (s *Server) pgUpdateTaskTemplate(w http.ResponseWriter, r *http.Request) {
 	if rulesPresent {
 		rules, err := buildTaskInterceptRules(req.InterceptRules)
 		if err != nil {
-			writeErr(w, http.StatusBadRequest, "Invalid intercept/allow rule:"+err.Error())
+			writeErr(w, http.StatusBadRequest, "Invalid intercept/allow rule: "+err.Error())
 			return
 		}
 		patch.SetInterceptRules = true

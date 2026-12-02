@@ -152,15 +152,15 @@ function fmtBytes(n: number): string {
   return `${n} B`;
 }
 
-const UPLOAD_MARKER = "【上传文件（绝对路径）】";
+const UPLOAD_MARKER = "[Uploaded files (absolute paths)]";
 
 function appendUploads(desc: string, atts: ChatAttachment[]): string {
-  const bullets = atts.map((a) => `- ${a.abs ?? a.path}（${fmtBytes(a.size)}）`).join("\n");
+  const bullets = atts.map((a) => `- ${a.abs ?? a.path}(${fmtBytes(a.size)})`).join("\n");
   if (desc.includes(UPLOAD_MARKER)) {
     return `${desc.replace(/\s*$/, "")}\n${bullets}\n`;
   }
   const head = desc.trim() ? `${desc.replace(/\s*$/, "")}\n\n` : "";
-  return `${head}${UPLOAD_MARKER} worker 可用 Read/Bash 按路径打开：\n${bullets}\n`;
+  return `${head}${UPLOAD_MARKER} Worker can open by path with Read/Bash:\\n${bullets}\n`;
 }
 
 const POLL_MS = 10_000;
@@ -729,7 +729,7 @@ export default function TasksPage() {
           total.files_deleted = total.files_deleted || r.files_deleted;
           total.findings_deleted += r.findings_deleted;
           total.llm_records_deleted += r.llm_records_deleted;
-          if (r.cleanup_warning) warnings.push(`#${id}：${r.cleanup_warning}`);
+          if (r.cleanup_warning) warnings.push(`#${id}:${r.cleanup_warning}`);
           deleted.push(id);
         } catch (e) {
           failed.push({ id, message: taskError(e, liveT) });
@@ -746,7 +746,7 @@ export default function TasksPage() {
         const details = deleteDetails(total, liveT);
         const summary =
           liveT("taskUI.deletedTasks", { count: deleted.length }) +
-          (details.length > 0 ? `（${details.join(", ")}）` : "");
+          (details.length > 0 ? `(${details.join(", ")})` : "");
         if (warnings.length > 0) {
           toast.warning(liveT("taskUI.cleanupWarning", { summary: summary, message: warnings.join("; ") }));
         } else {

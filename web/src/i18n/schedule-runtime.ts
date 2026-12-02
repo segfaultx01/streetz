@@ -1,37 +1,36 @@
 import type { TFunction } from "i18next";
 
 const messages: Record<string, string> = {
-  "演示模式不会执行计划任务，请在实际部署中运行": "schedule.runtime.demoNoExecution",
-  计划编号无效: "schedule.runtime.invalidId",
-  计划不存在: "schedule.runtime.notFound",
-  无法启动计划任务: "schedule.runtime.cannotStart",
-  计划名称不能为空: "schedule.runtime.nameRequired",
-  时区必须选择北京时间或系统当前时区: "schedule.runtime.timezoneRequired",
-  规则必须选择一次性或按周: "schedule.runtime.ruleRequired",
-  "开始时间格式不正确，请使用 HH:MM": "schedule.runtime.startTimeInvalid",
-  "结束时间格式不正确，请使用 HH:MM": "schedule.runtime.endTimeInvalid",
-  开始日期格式不正确: "schedule.runtime.startDateInvalid",
-  截止日期格式不正确: "schedule.runtime.endDateInvalid",
-  截止日期不能早于开始日期: "schedule.runtime.endDateBeforeStart",
-  同一天的结束时间必须晚于开始时间: "schedule.runtime.endTimeBeforeStart",
-  星期选择必须为周一至周日且不能重复: "schedule.runtime.weekdaysInvalid",
-  按周计划至少选择一天: "schedule.runtime.weekdaysRequired",
-  绑定任务编号无效或重复: "schedule.runtime.taskIdsInvalid",
-  最多选择100个任务: "schedule.runtime.tooManyTasks",
-  "task_id 无效": "schedule.runtime.taskIdInvalid",
-  手动立即运行: "schedule.runtime.manualRun",
-  状态读取失败: "schedule.runtime.stateFailed",
-  人工暂停优先: "schedule.runtime.manualPause",
-  立即运行: "schedule.runtime.runNow",
-  "立即运行（显式恢复人工暂停）": "schedule.runtime.forceResume",
-  计划窗口: "schedule.runtime.window",
+  "Invalid schedule ID": "schedule.runtime.invalidId",
+  "Schedule not found": "schedule.runtime.notFound",
+  "Could not start schedule": "schedule.runtime.cannotStart",
+  "Schedule name is required": "schedule.runtime.nameRequired",
+  "Choose Beijing time or the system time zone": "schedule.runtime.timezoneRequired",
+  "Choose a one-time or weekly schedule": "schedule.runtime.ruleRequired",
+  "Invalid start time. Use HH:MM": "schedule.runtime.startTimeInvalid",
+  "Invalid end time. Use HH:MM": "schedule.runtime.endTimeInvalid",
+  "Invalid start date": "schedule.runtime.startDateInvalid",
+  "Invalid end date": "schedule.runtime.endDateInvalid",
+  "End date cannot be before start date": "schedule.runtime.endDateBeforeStart",
+  "End time must be after start time on the same day": "schedule.runtime.endTimeBeforeStart",
+  "Choose each weekday at most once, from Monday to Sunday": "schedule.runtime.weekdaysInvalid",
+  "Select at least one weekday": "schedule.runtime.weekdaysRequired",
+  "Linked task IDs are invalid or duplicated": "schedule.runtime.taskIdsInvalid",
+  "Select up to 100 tasks": "schedule.runtime.tooManyTasks",
+  "Invalid task ID": "schedule.runtime.taskIdInvalid",
+  "Manually started immediately": "schedule.runtime.manualRun",
+  "Could not read task state": "schedule.runtime.stateFailed",
+  "Manual pause takes priority": "schedule.runtime.manualPause",
+  "Run now": "schedule.runtime.runNow",
+  "Run now (explicitly resume manually paused tasks)": "schedule.runtime.forceResume",
+  "Scheduled window": "schedule.runtime.window",
 };
 const taskMessages: [RegExp, string][] = [
-  [/^任务 #(\d+) 未找到$/, "schedule.runtime.taskNotFound"],
-  [/^任务 #(\d+) 不存在$/, "schedule.runtime.taskMissing"],
-  [/^任务 #(\d+) 已结束，无法立即运行$/, "schedule.runtime.taskEnded"],
-  [/^任务 #(\d+) 状态读取失败$/, "schedule.runtime.taskStateFailed"],
-  [/^任务 #(\d+) 由人工暂停，计划不能强制恢复$/, "schedule.runtime.taskManualPause"],
+  [/^Task #(\d+) not found$/, "schedule.runtime.taskNotFound"],
+  [/^Task #(\d+) does not exist$/, "schedule.runtime.taskMissing"],
+  [/^Task #(\d+) has ended and cannot run immediately$/, "schedule.runtime.taskEnded"],
+  [/^Could not read the state of task #(\d+)$/, "schedule.runtime.taskStateFailed"],
+  [/^Task #(\d+) was paused manually and cannot be resumed by the schedule$/, "schedule.runtime.taskManualPause"],
 ];
 export function scheduleRuntimeText(value: string, translate: TFunction): string {
   const key = messages[value];
@@ -40,12 +39,12 @@ export function scheduleRuntimeText(value: string, translate: TFunction): string
     const match = pattern.exec(value);
     if (match) return translate(message, { id: match[1] });
   }
-  if (value.includes("; ") && value.startsWith("任务 #"))
+  if (value.includes("; ") && value.startsWith("Task #"))
     return value
       .split("; ")
       .map((part) => scheduleRuntimeText(part, translate))
       .join("; ");
-  const taskError = /^任务 #(\d+)[:：]\s*([\s\S]*)$/.exec(value);
+  const taskError = /^Task #(\d+):\s*([\s\S]*)$/.exec(value);
   if (taskError)
     return translate("schedule.runtime.taskError", {
       id: taskError[1],

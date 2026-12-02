@@ -1275,8 +1275,8 @@ export default function ChatPage() {
       if (failed.length > 0) {
         const details = failed
           .slice(0, 3)
-          .map((item) => `#${item.id}（${item.error}）`)
-          .join("；");
+          .map((item) => `#${item.id}(${item.error})`)
+          .join(";");
         toast.error(
           translate("overview.conversationsDeleteFailed", {
             count: failed.length,

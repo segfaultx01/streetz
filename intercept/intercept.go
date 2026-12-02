@@ -428,7 +428,7 @@ func (i *Interceptor) Judge(ctx context.Context, tool string, arguments json.Raw
 	var err error
 	var modelInput []byte
 	if contextErr != nil {
-		out = Decision{Action: "ask", ModelFallback: true, Message: "Review context is incomplete; manual confirmation required:" + contextErr.Error()}
+		out = Decision{Action: "ask", ModelFallback: true, Message: "Review context is incomplete; manual confirmation required: " + contextErr.Error()}
 	} else {
 		modelInput, _ = json.Marshal(input)
 		out, err = reviewWithRetry(ctx, cfg, rv, input)

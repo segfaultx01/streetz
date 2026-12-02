@@ -502,7 +502,7 @@ export default function SystemSettingsPage() {
         setProxyPoolText("");
         if (r.errors.length)
           toast.error(
-            r.errors.map((e) => t("settings.importLineError", { line: e.line, message: e.error })).join("；"),
+            r.errors.map((e) => t("settings.importLineError", { line: e.line, message: e.error })).join(";"),
           );
         else toast.success(t("settings.proxyPoolImported"));
       })

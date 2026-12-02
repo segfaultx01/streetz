@@ -777,8 +777,8 @@ export default function InterceptPage() {
               <Badge variant="secondary" className="shrink-0">
                 {scopeTools.length} {ui("screen.e43b2a10830f3e")}
               </Badge>
-              <span className="truncate text-muted-foreground" title={scopeTools.join("、")}>
-                {scopeTools.join("、")}
+              <span className="truncate text-muted-foreground" title={scopeTools.join(",")}>
+                {scopeTools.join(",")}
               </span>
             </>
           )}
@@ -986,7 +986,7 @@ export default function InterceptPage() {
             {form.action !== "allow" && (
               <Field label={form.action === "deny" ? ui("screen.88193186c599c2") : ui("screen.bcbc584d0ac2b1")}>
                 <Textarea
-                  placeholder={form.action === "deny" ? "操作被安全策略阻止" : ""}
+                  placeholder={form.action === "deny" ? "Operation blocked by security policy" : ""}
                   value={form.message}
                   onChange={(e) => set({ message: e.target.value })}
                   rows={2}

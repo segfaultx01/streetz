@@ -186,7 +186,7 @@ func (d *DB) CreateTaskWithOptions(description, goal string, opts TaskCreateOpti
 		return nil, err
 	}
 	originPayload, _ := json.Marshal(map[string]any{
-		"summary":     "Task start:" + description + "; Goal:" + goal,
+		"summary":     "Task start: " + description + "; Goal:" + goal,
 		"description": description,
 		"goal":        goal,
 	})

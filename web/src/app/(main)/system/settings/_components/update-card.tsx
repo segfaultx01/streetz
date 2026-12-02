@@ -336,7 +336,7 @@ export function UpdateCard() {
           <p className="text-xs text-muted-foreground">
             {t("settings.downloadStart")}
             <span className="font-mono">{info.asset}</span>
-            {info.size ? `（${humanSize(info.size)}）` : ""}
+            {info.size ? `(${humanSize(info.size)})` : ""}
             {t("settings.downloadEnd")}
           </p>
         )}
@@ -353,7 +353,7 @@ export function UpdateCard() {
             {t("settings.dockerUpdateHelpStart")}
             <span className="font-mono"> docker compose up -d </span>
             {t("settings.dockerUpdateHelpMiddle")}
-            <span className="font-mono"> docker compose pull artex &amp;&amp; docker compose up -d artex</span>。
+            <span className="font-mono"> docker compose pull artex &amp;&amp; docker compose up -d artex</span>.
           </p>
         )}
 

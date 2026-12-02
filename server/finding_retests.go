@@ -104,7 +104,7 @@ func (s *Server) startFindingRetest(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if t == nil || !t.Enabled || !slices.Contains(t.Agents, a.Key) {
-			writeErr(w, 409, "Please enable and bind tools for the Retest Agent:"+key)
+			writeErr(w, 409, "Please enable and bind tools for the Retest Agent: "+key)
 			return
 		}
 	}
