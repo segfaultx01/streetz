@@ -12,8 +12,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Autumn-27/artex/db"
-	"github.com/Autumn-27/artex/intercept"
+	"streetz/db"
+	"streetz/intercept"
 )
 
 func testCaseServer(t *testing.T) (*Server, int64, []int64) {
@@ -247,7 +247,7 @@ func TestFindingCaseConsolidatedExportPreservesScope(t *testing.T) {
 		t.Fatal(err)
 	}
 	out, err = s.consolidateFindingCaseExport(expanded, plan, false)
-	if err != nil || !strings.Contains(out[0].Report, "Expired") || !strings.Contains(out[0].Evidence, "proof low") {
+	if err != nil || !strings.Contains(out[0].Report, "outdated") || !strings.Contains(out[0].Evidence, "proof low") {
 		t.Fatalf("pending export omitted evidence %+v %v", out, err)
 	}
 }

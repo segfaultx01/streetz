@@ -16,8 +16,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Autumn-27/artex/agent"
-	"github.com/Autumn-27/artex/traffic"
+	"streetz/agent"
+	"streetz/traffic"
 )
 
 func TestParseProxyBatchValidationAndDedup(t *testing.T) {

@@ -13,11 +13,11 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/Autumn-27/artex/agent"
-	"github.com/Autumn-27/artex/db"
-	"github.com/Autumn-27/artex/intercept"
-	"github.com/Autumn-27/artex/sidequestion"
 	"github.com/Autumn-27/norma/llm"
+	"streetz/agent"
+	"streetz/db"
+	"streetz/intercept"
+	"streetz/sidequestion"
 )
 
 const (
@@ -96,10 +96,6 @@ func (s *Server) pgCreateConversation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.LLMProfileID != nil {
-		if p, err := pg.ProfileByID(*req.LLMProfileID); err == nil && p != nil && p.Format == "jev" {
-			writeErr(w, 400, db.ErrJevProfileJudgeOnly.Error())
-			return
-		}
 		if _, ok := s.loadProfileConfig(*req.LLMProfileID); !ok {
 			writeErr(w, 400, "Specified LLM profile does not exist or has no API Key configured")
 			return
@@ -133,10 +129,6 @@ func (s *Server) pgUpdateConversation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.LLMProfileID != nil {
-		if p, err := pg.ProfileByID(*req.LLMProfileID); err == nil && p != nil && p.Format == "jev" {
-			writeErr(w, 400, db.ErrJevProfileJudgeOnly.Error())
-			return
-		}
 		if _, ok := s.loadProfileConfig(*req.LLMProfileID); !ok {
 			writeErr(w, 400, "Specified LLM profile does not exist or has no API Key configured")
 			return
@@ -435,7 +427,7 @@ func (s *Server) pgSendConversationMessage(w http.ResponseWriter, r *http.Reques
 					if promptContent != "" {
 						promptContent += "\n"
 					}
-					promptContent += "Attachments: " + strings.Join(names, ",")
+					promptContent += "Attachments: " + strings.Join(names, ", ")
 				}
 			}
 			go func() {

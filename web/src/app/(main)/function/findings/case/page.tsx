@@ -4,9 +4,11 @@ import * as React from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 
+import { PlayIcon } from "lucide-react";
 import { toast } from "sonner";
 
 import { FindingCaseMembers, FindingCaseReviewPanel, FindingSeverityCounts } from "@/components/finding-case-list";
+import { FindingReproduceSheet } from "@/components/finding-reproduce-sheet";
 import { Markdown } from "@/components/markdown";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import {
@@ -39,6 +41,7 @@ function CaseDetail() {
   const [busy, setBusy] = React.useState(false);
   const [selected, setSelected] = React.useState<Set<string>>(() => new Set());
   const [refresh, setRefresh] = React.useState(0);
+  const [reproOpen, setReproOpen] = React.useState(false);
   // biome-ignore lint/correctness/useExhaustiveDependencies: refresh explicitly reloads group after a detach.
   React.useEffect(() => {
     let active = true;
@@ -111,6 +114,12 @@ function CaseDetail() {
         </Button>
         <h1 className="font-semibold text-xl">{c.title}</h1>
         <FindingSeverityCounts counts={c} />
+        {!readOnly ? (
+          <Button className="ml-auto" onClick={() => setReproOpen(true)} title={ui("repro.caseActionHint")}>
+            <PlayIcon data-icon="inline-start" />
+            {ui("repro.action")}
+          </Button>
+        ) : null}
       </div>
       {error ? (
         <Alert>
@@ -241,6 +250,13 @@ function CaseDetail() {
           </Card>
         </TabsContent>
       </Tabs>
+      {reproOpen ? (
+        <FindingReproduceSheet
+          subject={{ caseId: c.id, title: c.title }}
+          autoStart
+          onClose={() => setReproOpen(false)}
+        />
+      ) : null}
     </div>
   );
 }

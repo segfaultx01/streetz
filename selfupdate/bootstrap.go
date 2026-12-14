@@ -14,7 +14,7 @@ import (
 	"time"
 )
 
-const smokeEnv = "ARTEX_SELFUPDATE_SMOKE"
+const smokeEnv = "STREETZ_SELFUPDATE_SMOKE"
 
 type Action int
 

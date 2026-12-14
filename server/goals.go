@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Autumn-27/artex/agent"
-	"github.com/Autumn-27/artex/db"
+	"streetz/agent"
+	"streetz/db"
 )
 
 type goalSpec struct {
@@ -374,7 +374,8 @@ func (s *Server) createGoals(ctx context.Context, t *Task, emit func(db.Activity
 		}
 	}
 	if len(specs) == 0 {
-		if g := strings.TrimSpace(t.Goal); g != "" {
+		_, goal := splitTargetLine(t.Goal)
+		if g := strings.TrimSpace(goal); g != "" {
 			log.Printf("[goals] task %s: LLM goal decomposition produced no output, falling back to \"original goal as single goal\"", t.ID)
 			origin, _ := t.Store.OriginFactID()
 			id, _ := t.Store.AddNode(db.KindGoal, map[string]any{"text": g}, 0, "open", "system", nil)

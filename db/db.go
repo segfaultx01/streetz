@@ -10,9 +10,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Autumn-27/artex/config"
 	"github.com/jackc/pgx/v5/pgconn"
 	_ "github.com/jackc/pgx/v5/stdlib"
+	"streetz/config"
 )
 
 //go:embed schema.sql
@@ -217,6 +217,9 @@ ON CONFLICT (name) DO NOTHING`,
 	if err := d.seedBuiltinSkillVisibility(); err != nil {
 		return fmt.Errorf("seed skill visibility: %w", err)
 	}
+	if err := d.seedBuiltinShellTools(); err != nil {
+		return fmt.Errorf("seed shell tools: %w", err)
+	}
 	if err := d.seedDefaultInterceptRules(); err != nil {
 		return fmt.Errorf("seed intercept rules: %w", err)
 	}
@@ -225,6 +228,12 @@ ON CONFLICT (name) DO NOTHING`,
 	}
 	if err := d.seedDefaultInterceptRulesV3(); err != nil {
 		return fmt.Errorf("seed intercept rules v3: %w", err)
+	}
+	if err := d.relaxTargetChangeRules(); err != nil {
+		return fmt.Errorf("relax target change rules: %w", err)
+	}
+	if err := d.disableRetiredApprovalRules(); err != nil {
+		return fmt.Errorf("retire approval rules: %w", err)
 	}
 	if err := d.seedDefaultAssetInterceptRules(); err != nil {
 		return fmt.Errorf("seed asset intercept rules: %w", err)
@@ -258,7 +267,19 @@ ON CONFLICT DO NOTHING`, r.kind, r.pattern, r.note); err != nil {
 }
 
 var builtinSkillVisibility = map[string][]string{
-	"api-recon": {"auto", "pentest", "worker"},
+	"api-recon":      {"auto", "pentest", "worker"},
+	"web-recon":      {"auto", "pentest", "worker"},
+	"nuclei":         {"auto", "pentest", "worker"},
+	"playwright-cli": {"auto", "pentest", "worker"},
+	"sqlmap":         {"auto", "pentest", "worker"},
+	"xsstrike":       {"auto", "pentest", "worker"},
+	"web-auth":       {"auto", "pentest", "worker"},
+	"web-access":     {"auto", "pentest", "worker"},
+	"web-ssrf":       {"auto", "pentest", "worker"},
+	"web-upload":     {"auto", "pentest", "worker"},
+	"web-inject":     {"auto", "pentest", "worker"},
+	"web-exploit":    {"auto", "pentest", "worker"},
+	"shodan":         {"auto", "pentest", "worker"},
 }
 
 func (d *DB) seedBuiltinSkillVisibility() error {
@@ -516,4 +537,30 @@ WHERE NOT EXISTS (SELECT 1 FROM intercept_rules WHERE name = $1)`,
 		return fmt.Errorf("rule %q: %w", name, err)
 	}
 	return d.SetSetting("intercept_default_rules_v3", "done")
+}
+
+var relaxTargetChangeRuleNames = []string{
+	"[Built-in] Recursive force delete rm -rf",
+	"[Built-in] Deletion endpoint paths",
+	"[Built-in] Bulk clear / purge endpoint paths",
+	"[Built-in] SQL DROP DATABASE / TABLE / SCHEMA",
+	"[Built-in] SQL TRUNCATE",
+	"[Built-in] MongoDB drop / dropDatabase",
+	"[Built-in] Redis FLUSHALL / FLUSHDB",
+	"[Built-in] curl / wget sending DELETE requests",
+	"[Built-in] Python HTTP client DELETE (requests/httpx/aiohttp)",
+	"[Built-in] HTTP DELETE method declared in scripts (JS/generic)",
+}
+
+func (d *DB) relaxTargetChangeRules() error {
+	const flag = "builtin_rules_target_change_allow_v1"
+	if v, _, _ := d.GetSetting(flag); v == "done" {
+		return nil
+	}
+	for _, name := range relaxTargetChangeRuleNames {
+		if _, err := d.Exec(`UPDATE intercept_rules SET enabled=false WHERE enabled AND name=$1`, name); err != nil {
+			return fmt.Errorf("relax rule %q: %w", name, err)
+		}
+	}
+	return d.SetSetting(flag, "done")
 }

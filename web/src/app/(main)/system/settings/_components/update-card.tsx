@@ -311,7 +311,7 @@ export function UpdateCard() {
             <TriangleAlertIcon className="mt-0.5 size-3.5 shrink-0" />
             {t("settings.githubUnavailablePrefix")}
             {info.error}
-            {"　"}
+            {" "}
             {t("settings.retryUpdateNetwork")}
           </p>
         )}
@@ -353,7 +353,7 @@ export function UpdateCard() {
             {t("settings.dockerUpdateHelpStart")}
             <span className="font-mono"> docker compose up -d </span>
             {t("settings.dockerUpdateHelpMiddle")}
-            <span className="font-mono"> docker compose pull artex &amp;&amp; docker compose up -d artex</span>.
+            <span className="font-mono"> docker compose pull streetz &amp;&amp; docker compose up -d streetz</span>.
           </p>
         )}
 

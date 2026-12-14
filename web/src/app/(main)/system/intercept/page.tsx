@@ -4,9 +4,7 @@ import * as React from "react";
 import {
   BotIcon,
   ListFilterIcon,
-  Loader2Icon,
   PencilIcon,
-  PlugZapIcon,
   PlusIcon,
   ShieldAlertIcon,
   Trash2Icon,
@@ -193,7 +191,6 @@ const defaultJudge = (): JudgeConfig => ({
   ask_timeout_seconds: 300,
   ask_timeout_action: "deny",
   incomplete_script_action: "model",
-  confidence_threshold: 0.55,
 });
 
 function JudgeCard() {
@@ -204,7 +201,6 @@ function JudgeCard() {
   const [loading, setLoading] = React.useState(true);
   const [saving, setSaving] = React.useState(false);
   const [usage, setUsage] = React.useState<JudgeUsage | null>(null);
-  const [testing, setTesting] = React.useState(false);
 
   const loadUsage = React.useCallback(async () => {
     try {
@@ -236,39 +232,6 @@ function JudgeCard() {
 
   function patch(p: Partial<JudgeConfig>) {
     setCfg((c) => ({ ...c, ...p }));
-  }
-
-  const selectedProfile = cfg.profile_id
-    ? profiles.find((p) => Number(p.id) === cfg.profile_id)
-    : profiles.find((p) => p.is_default);
-  const selectedIsJev = selectedProfile?.format === "jev";
-
-  async function testSelectedJev() {
-    if (!selectedProfile || !selectedIsJev || testing) return;
-    setTesting(true);
-    try {
-      const r = await api.testLLM(
-        "jev",
-        selectedProfile.model || "jev-latest",
-        selectedProfile.base_url ?? "",
-        "",
-        selectedProfile.proxy ?? "",
-        "",
-        "",
-        Number(selectedProfile.id),
-      );
-      if (r.ok) {
-        toast.success(ui("screen.d0a2666484b322", { v0: r.latency_ms ?? "?" }), {
-          description: r.reply ? ui("screen.8a567a25295e39", { v0: r.reply }) : undefined,
-        });
-      } else {
-        toast.error(ui("screen.b8699370de7935", { v0: r.error ?? ui("screen.4d8c1c5b428307") }));
-      }
-    } catch (e) {
-      toast.error(ui("screen.71fa1c4129b524", { v0: (e as Error).message }));
-    } finally {
-      setTesting(false);
-    }
   }
 
   async function save() {
@@ -406,40 +369,11 @@ function JudgeCard() {
                           {ui("punctuation.da047c04c9")}
                           {p.model}
                           {ui("punctuation.f2e44c6c95")}
-                          {p.format === "jev" ? " · Jev / System One" : ""}
                         </SelectItem>
                       ))}
                     </SelectContent>
                   </Select>
-                  {selectedIsJev && (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() => void testSelectedJev()}
-                      disabled={testing}
-                    >
-                      {testing ? <Loader2Icon className="animate-spin" /> : <PlugZapIcon />}
-                      {testing ? ui("screen.105a9082c346f9") : ui("screen.757d683a3deded")}
-                    </Button>
-                  )}
                 </Field>
-                {selectedIsJev && (
-                  <Field label={ui("screen.b899124bfe6ae7")}>
-                    <Input
-                      type="number"
-                      min={0}
-                      max={1}
-                      step={0.01}
-                      value={cfg.confidence_threshold ?? 0.55}
-                      onChange={(e) => {
-                        const n = Number(e.target.value);
-                        if (Number.isFinite(n) && n >= 0 && n <= 1) patch({ confidence_threshold: n });
-                      }}
-                    />
-                    <p className="text-xs text-muted-foreground">{ui("screen.300b166155d83d")}</p>
-                  </Field>
-                )}
                 <Field label={ui("screen.d2969d0f68a624")}>
                   <Input
                     type="number"

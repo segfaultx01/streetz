@@ -14,11 +14,11 @@ import (
 )
 
 const (
-	backgroundArg     = "--artex-internal-background-tool"
-	backgroundExe     = "_ARTEX_BG_EXE"
-	backgroundCommand = "_ARTEX_BG_COMMAND"
-	backgroundTimeout = "_ARTEX_BG_TIMEOUT"
-	backgroundCgroup  = "_ARTEX_BG_CGROUP"
+	backgroundArg     = "--streetz-internal-background-tool"
+	backgroundExe     = "_STREETZ_BG_EXE"
+	backgroundCommand = "_STREETZ_BG_COMMAND"
+	backgroundTimeout = "_STREETZ_BG_TIMEOUT"
+	backgroundCgroup  = "_STREETZ_BG_CGROUP"
 	outputLimitNote   = "\n\n[output truncated at capture limit]"
 )
 

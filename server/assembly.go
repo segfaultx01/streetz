@@ -6,15 +6,38 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 
-	"github.com/Autumn-27/artex/agent"
-	"github.com/Autumn-27/artex/db"
-	"github.com/Autumn-27/artex/traffic"
 	"github.com/Autumn-27/norma/skill"
 	actool "github.com/Autumn-27/norma/tool"
+	"streetz/agent"
+	"streetz/db"
+	"streetz/traffic"
 )
+
+var (
+	wordlistDir      = "/opt/streetz/wordlists"
+	wordlistOnce     = &sync.Once{}
+	wordlistHintText string
+)
+
+func bashWordlistHint() string {
+	wordlistOnce.Do(func() {
+		entries, err := os.ReadDir(wordlistDir)
+		if err != nil || len(entries) == 0 {
+			return
+		}
+		wordlistHintText = "\n\nWordlists (SecLists, pinned) are in " + wordlistDir + ": content discovery in the root " +
+			"(raft-large-directories.txt, raft-large-files.txt, big.txt, quickhits.txt, burp-parameter-names.txt), " +
+			"api/ (api-seen-in-wild.txt, api-endpoints.txt), passwords/ (10k-most-common.txt, default-passwords.txt), " +
+			"usernames/, variables/ (secret-keywords.txt) and fuzzing/ (XSS, LFI, Unicode, template engines)."
+	})
+	return wordlistHintText
+}
 
 func wireAgentAugment(pg *db.DB, skillDir, defaultWorkDir string, hostTools func() ([]actool.CoreTool, map[string][]string)) {
 	agent.ToolAugment = func(ctx context.Context, agentKey string) ([]actool.CoreTool, agent.DeferredInfo, func()) {
@@ -265,12 +288,13 @@ func wireTools(pg *db.DB, domainReg map[string]actool.CoreTool) {
 		}
 		var shellHints []string
 		for _, row := range rows {
-			if row.Kind == "shell" && row.Enabled && contains(row.Agents, agentKey) {
-				shellHints = append(shellHints, "- "+row.Key+": "+row.Description)
+			if row.Kind != "shell" || !row.Enabled || !contains(row.Agents, agentKey) || !shellToolAvailable(row) {
+				continue
 			}
+			shellHints = append(shellHints, "- "+row.Key+": "+row.Description)
 		}
 		if len(shellHints) > 0 {
-			note := "\n\nThe following tools are installed in this bash environment and can be invoked directly via Bash:\n" + strings.Join(shellHints, "\n")
+			note := "\n\nThe following tools are installed in this bash environment and can be invoked directly via Bash:\n" + strings.Join(shellHints, "\n") + bashWordlistHint()
 			for i, t := range out {
 				if t.Name() == "Bash" {
 					out[i] = agent.DecorateTool(t, t.Description()+note, t.InputSchema())
@@ -291,6 +315,27 @@ func wireTools(pg *db.DB, domainReg map[string]actool.CoreTool) {
 		}
 		return out
 	}
+}
+
+var toolBinaryLookup = exec.LookPath
+
+func shellToolBinary(execRaw json.RawMessage) string {
+	var spec struct {
+		Binary string `json:"binary"`
+	}
+	if json.Unmarshal(execRaw, &spec) != nil {
+		return ""
+	}
+	return strings.TrimSpace(spec.Binary)
+}
+
+func shellToolAvailable(row *db.Tool) bool {
+	binary := shellToolBinary(row.Exec)
+	if binary == "" {
+		return true
+	}
+	_, err := toolBinaryLookup(binary)
+	return err == nil
 }
 
 func contains(ss []string, v string) bool {

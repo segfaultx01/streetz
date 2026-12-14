@@ -9,22 +9,23 @@ import (
 	"net/http"
 	"os"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
-	"github.com/Autumn-27/artex/llmhttp"
-	"github.com/Autumn-27/artex/llmrec"
 	"github.com/Autumn-27/norma/agentcore"
 	"github.com/Autumn-27/norma/compaction"
 	"github.com/Autumn-27/norma/llm"
 	acperm "github.com/Autumn-27/norma/permission"
 	actool "github.com/Autumn-27/norma/tool"
 	"github.com/Autumn-27/norma/transcript"
+	"streetz/llmdsml"
+	"streetz/llmhttp"
+	"streetz/llmrec"
 )
 
 type Config struct {
 	Format           llm.Format
-	Jev              bool
 	BaseURL          string
 	APIKey           string
 	Model            string
@@ -78,7 +79,7 @@ func compactionConfig(windowTokens int) *compaction.Config {
 }
 
 func FromEnv() (Config, bool) {
-	prov := os.Getenv("ARTEX_LLM_PROVIDER")
+	prov := os.Getenv("STREETZ_LLM_PROVIDER")
 	anthKey := os.Getenv("ANTHROPIC_API_KEY")
 	oaiKey := os.Getenv("OPENAI_API_KEY")
 	geminiKey := os.Getenv("GEMINI_API_KEY")
@@ -100,10 +101,12 @@ func FromEnv() (Config, bool) {
 	}
 
 	c := Config{
-		BaseURL: os.Getenv("ARTEX_LLM_BASE_URL"),
-		Model:   os.Getenv("ARTEX_LLM_MODEL"),
-		Proxy:   strings.TrimSpace(os.Getenv("ARTEX_LLM_PROXY")),
-		Stream:  !isFalsy(os.Getenv("ARTEX_LLM_STREAM")),
+		BaseURL:        os.Getenv("STREETZ_LLM_BASE_URL"),
+		Model:          os.Getenv("STREETZ_LLM_MODEL"),
+		Proxy:          strings.TrimSpace(os.Getenv("STREETZ_LLM_PROXY")),
+		Stream:         !isFalsy(os.Getenv("STREETZ_LLM_STREAM")),
+		ContextWindowK: envInt("STREETZ_LLM_CONTEXT_WINDOW_K"),
+		MaxTokens:      envInt("STREETZ_LLM_MAX_TOKENS"),
 	}
 	switch prov {
 	case "openai":
@@ -147,11 +150,6 @@ func ConfigFrom(provider, model, baseURL, apiKey, proxy string) Config {
 		Stream:  true,
 	}
 	switch strings.TrimSpace(provider) {
-	case "jev":
-		c.Jev = true
-		if c.Model == "" {
-			c.Model = "jev-latest"
-		}
 	case "openai":
 		c.Format = llm.FormatOpenAI
 		c.BaseURL = strings.TrimRight(strings.TrimSuffix(c.BaseURL, "/chat/completions"), "/")
@@ -188,10 +186,15 @@ func isFalsy(s string) bool {
 	return false
 }
 
-func (c Config) Provider() string {
-	if c.Jev {
-		return "jev"
+func envInt(name string) int {
+	n, err := strconv.Atoi(strings.TrimSpace(os.Getenv(name)))
+	if err != nil || n < 0 {
+		return 0
 	}
+	return n
+}
+
+func (c Config) Provider() string {
 	switch c.Format {
 	case llm.FormatOpenAI:
 		return "openai"
@@ -208,9 +211,6 @@ func (c Config) NewProvider() (llm.Provider, error) {
 }
 
 func (c Config) NewProviderWithLimiter(limiter *RequestLimiter) (llm.Provider, error) {
-	if c.Jev {
-		return nil, fmt.Errorf("Jev System One can only be used as an Interception judgment model, not as a chat provider")
-	}
 	client, err := quotaAwareHTTPClient(c.Proxy, c.SessionHeaderKey)
 	if err != nil {
 		return nil, err
@@ -243,7 +243,14 @@ func (c Config) newProvider(client *http.Client, limiter *RequestLimiter) (llm.P
 	lc.RetryInterval = c.Retry.ConnectInterval
 	lc.EmptyResponseRetries = c.Retry.EmptyAttempts
 	lc.EmptyResponseInterval = c.Retry.EmptyInterval
-	return llm.NewProvider(lc)
+	prov, err := llm.NewProvider(lc)
+	if err != nil {
+		return nil, err
+	}
+	if c.Format == llm.FormatOpenAI {
+		return llmdsml.Wrap(prov), nil
+	}
+	return prov, nil
 }
 
 var nonFailoverHTTPStatus = regexp.MustCompile(`(?:status(?:\s+code)?|http(?:\s+status)?)\s*[=:]?\s*(?:401|403|5\d\d)\b`)

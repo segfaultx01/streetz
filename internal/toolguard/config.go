@@ -10,10 +10,10 @@ import (
 )
 
 const (
-	EnvToolMemoryLimitMB = "ARTEX_TOOL_MEMORY_LIMIT_MB"
-	EnvToolTimeoutS      = "ARTEX_TOOL_TIMEOUT_S"
-	EnvToolPidsLimit     = "ARTEX_TOOL_PIDS_LIMIT"
-	EnvToolCgroupParent  = "ARTEX_TOOL_CGROUP_PARENT"
+	EnvToolMemoryLimitMB = "STREETZ_TOOL_MEMORY_LIMIT_MB"
+	EnvToolTimeoutS      = "STREETZ_TOOL_TIMEOUT_S"
+	EnvToolPidsLimit     = "STREETZ_TOOL_PIDS_LIMIT"
+	EnvToolCgroupParent  = "STREETZ_TOOL_CGROUP_PARENT"
 
 	DefaultToolMemoryLimitMB = 2048
 	DefaultToolTimeoutS      = 120

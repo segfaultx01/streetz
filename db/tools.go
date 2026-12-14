@@ -154,7 +154,9 @@ func (d *DB) UpdateCustomTool(t *Tool) error {
 		agents = json.RawMessage("[]")
 	}
 	_, err := d.Exec(`
-UPDATE tools SET description=$2, schema=$3, agents=$4, enabled=$5, kind=$6, exec=$7, deferred=$8
+UPDATE tools SET description=$2, schema=$3, agents=$4, enabled=$5, kind=$6,
+  exec = CASE WHEN $6 = 'shell' AND $7::jsonb = '{}'::jsonb THEN exec ELSE $7 END,
+  deferred=$8
 WHERE key=$1 AND system=false`,
 		t.Key, t.Description, schema, agents, t.Enabled, t.Kind, exec, t.Deferred)
 	return err

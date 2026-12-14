@@ -23,7 +23,7 @@ func TestMergeAllRunsWritesTaskGoalOnce(t *testing.T) {
 	if got := strings.Count(out.message, longGoal); got != 1 {
 		t.Fatalf("same-task goal should appear exactly once in a merged-all run, got %d", got)
 	}
-	if strings.Count(out.message, "── Trigger ") < 1 || !strings.Contains(out.message, "Trigger 39") {
+	if strings.Count(out.message, "-- Trigger ") < 1 || !strings.Contains(out.message, "Trigger 39") {
 		t.Fatalf("all 39 event bodies should be present: %q", out.message)
 	}
 	if out.taskDesc != "" || out.taskGoal != "" {
@@ -48,7 +48,7 @@ func TestMergeAllRunsGroupsInterleavedTasks(t *testing.T) {
 	if !strings.Contains(out.message, "2 tasks total") {
 		t.Fatalf("header should report 2 tasks: %q", out.message)
 	}
-	if got := strings.Count(out.message, "── Trigger "); got != 4 {
+	if got := strings.Count(out.message, "-- Trigger "); got != 4 {
 		t.Fatalf("all 4 event bodies should be present, got %d", got)
 	}
 }

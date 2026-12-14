@@ -3,9 +3,9 @@ chcp 65001 >nul 2>&1
 setlocal enabledelayedexpansion
 cd /d "%~dp0"
 
-set "BIN=artex.exe"
+set "BIN=streetz.exe"
 if not exist "%BIN%" (
-	echo [artex] executable not found: %BIN% 1>&2
+	echo [streetz] executable not found: %BIN% 1>&2
 	exit /b 1
 )
 
@@ -18,17 +18,17 @@ set /a delay=1
 set "code=!ERRORLEVEL!"
 
 if "!code!"=="0" (
-	echo [artex] exited normally
+	echo [streetz] exited normally
 	exit /b 0
 )
 
 if "!code!"=="%RESTART_CODE%" (
-	echo [artex] restart requested (applying update)...
+	echo [streetz] restart requested (applying update)...
 	set /a delay=1
 	goto loop
 )
 
-echo [artex] exited with code !code!, restarting in !delay!s 1>&2
+echo [streetz] exited with code !code!, restarting in !delay!s 1>&2
 set /a pings=!delay!+1
 ping -n !pings! 127.0.0.1 >nul 2>&1
 set /a delay=!delay!*2

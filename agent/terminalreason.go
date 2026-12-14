@@ -62,12 +62,12 @@ func terminalText(ctx context.Context, term *harness.Terminal, tr *runTrace) (st
 		case harness.ReasonAbortedTools:
 			stage = "Tool execution phase"
 		}
-		sum = "(Run interrupted: " + short + "; stopped at" + stage + progressSuffix(term, tr) + ", incomplete)"
+		sum = "(Run interrupted: " + short + "; stopped at " + stage + progressSuffix(term, tr) + ", incomplete)"
 	} else if reason == harness.ReasonMaxTurns || reason == harness.ReasonTimeout {
 		sum = "(Run budget limit reached (" + string(reason) + "), wrapped up and wrote back Facts" + progressSuffix(term, tr) + "; no text Summary this time)"
 	} else {
 		hint := terminalReasonHint(reason)
-		sum = "(No text Summary, terminal state " + terminalReasonLabel(reason) + ":" + firstLine(hint, 80) + ")"
+		sum = "(No text Summary, terminal state " + terminalReasonLabel(reason) + ": " + firstLine(hint, 80) + ")"
 	}
 
 	var b strings.Builder

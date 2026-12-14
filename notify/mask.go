@@ -47,8 +47,8 @@ type ErrDestinationChangedWithoutCredentials struct {
 }
 
 func (e *ErrDestinationChangedWithoutCredentials) Error() string {
-	return "Target address (" + strings.Join(e.Changed, ",") + ") has changed; please also re-enter credential fields (" +
-		strings.Join(e.Missing, ",") + "): enter new values, or explicitly leave them blank if credentials are no longer needed." +
+	return "Target address (" + strings.Join(e.Changed, ", ") + ") has changed; please also re-enter credential fields (" +
+		strings.Join(e.Missing, ", ") + "): enter new values, or explicitly leave them blank if credentials are no longer needed." +
 		"Original credentials are only valid for the old address; reusing them would send them to the new address."
 }
 

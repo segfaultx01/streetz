@@ -9,8 +9,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/Autumn-27/artex/db"
 	actool "github.com/Autumn-27/norma/tool"
+	"streetz/db"
 )
 
 func assetInterceptCandidates(item assetInputItem) (domains, ips, urls []string) {

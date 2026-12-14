@@ -37,7 +37,7 @@ func probeCgroupV2() {
 			if !ctrls["memory"] && !ctrls["pids"] {
 				continue
 			}
-			probeDir := filepath.Join(dir, fmt.Sprintf("artex-probe-%d-%d", os.Getpid(), cgScopeCounter.Add(1)))
+			probeDir := filepath.Join(dir, fmt.Sprintf("streetz-probe-%d-%d", os.Getpid(), cgScopeCounter.Add(1)))
 			if err := os.Mkdir(probeDir, 0o755); err != nil {
 				continue
 			}
@@ -115,7 +115,7 @@ func newCgroupScope(limitBytes int64, pidsLimit int) *cgroupScope {
 		(limitBytes <= 0 && !cgControllers["pids"]) {
 		return nil
 	}
-	dir := filepath.Join(cgParentDir, fmt.Sprintf("artex-cmd-%d-%d", os.Getpid(), cgScopeCounter.Add(1)))
+	dir := filepath.Join(cgParentDir, fmt.Sprintf("streetz-cmd-%d-%d", os.Getpid(), cgScopeCounter.Add(1)))
 	if err := os.Mkdir(dir, 0o755); err != nil {
 		return nil
 	}

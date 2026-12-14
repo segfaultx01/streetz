@@ -3,7 +3,7 @@ import * as React from "react";
 
 import Link from "next/link";
 
-import { ChevronRightIcon, FolderIcon, FolderOpenIcon } from "lucide-react";
+import { ChevronRightIcon, FolderIcon, FolderOpenIcon, PlayIcon } from "lucide-react";
 
 import { StatusBadge } from "@/components/status-badge";
 import { TablePagination } from "@/components/table-pagination";
@@ -15,6 +15,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Spinner } from "@/components/ui/spinner";
 import { useUITranslation } from "@/i18n/use-ui-translation";
 import { api } from "@/lib/api";
+import { caseTopSeverity, type ReproSubject, reproButtonVariant } from "@/lib/retest";
 import type {
   Finding,
   FindingCase,
@@ -62,6 +63,7 @@ export function FindingCaseMemberRow({
   contextTask,
   matched = true,
   nested = false,
+  onReproduce,
 }: {
   finding: Finding;
   selected?: boolean;
@@ -69,6 +71,7 @@ export function FindingCaseMemberRow({
   contextTask?: string;
   matched?: boolean;
   nested?: boolean;
+  onReproduce?: (finding: Finding) => void;
 }) {
   const { ui } = useUITranslation();
 
@@ -103,6 +106,17 @@ export function FindingCaseMemberRow({
       {!matched ? <Badge variant="outline">{ui("screen.7852ff0b787df8")}</Badge> : null}
       {f.inherited ? <Badge variant="outline">{ui("screen.44630dd91821d1")}</Badge> : null}
       <StatusBadge domain="finding" value={f.status} />
+      {onReproduce && !f.inherited ? (
+        <Button
+          size="sm"
+          variant={reproButtonVariant(f.severity)}
+          onClick={() => onReproduce(f)}
+          title={ui("repro.actionHint")}
+        >
+          <PlayIcon data-icon="inline-start" />
+          {ui("repro.action")}
+        </Button>
+      ) : null}
       <Button asChild variant="ghost" size="sm">
         <Link href={`/function/findings/detail?id=${id}${contextTask ? `&context_task=${contextTask}` : ""}`}>
           {ui("screen.a08bfa0c50e289")}
@@ -334,6 +348,7 @@ export function FindingCaseList({
   onTotal,
   refreshKey = 0,
   reviewRefreshKey = 0,
+  onReproduce,
 }: {
   query: Omit<FindingQuery, "page" | "pageSize">;
   selectedIds?: Set<string>;
@@ -344,6 +359,7 @@ export function FindingCaseList({
   onTotal?: (total: number) => void;
   refreshKey?: number;
   reviewRefreshKey?: number;
+  onReproduce?: (subject: ReproSubject) => void;
 }) {
   const { ui } = useUITranslation();
 
@@ -424,6 +440,7 @@ export function FindingCaseList({
               onSelect={onSelect}
               contextTask={contextTask}
               readOnly={readOnly}
+              onReproduce={onReproduce && !readOnly ? (group) => onReproduce({ caseId: group.id, title: group.title }) : undefined}
             />
           );
         }
@@ -436,6 +453,15 @@ export function FindingCaseList({
                   selected={selectedIds?.has(row.finding.finding_id ?? row.finding.id)}
                   onSelect={readOnly ? undefined : onSelect}
                   contextTask={contextTask}
+                  onReproduce={
+                    onReproduce && !readOnly
+                      ? (finding) =>
+                          onReproduce({
+                            findingId: finding.finding_id ?? finding.id,
+                            findingName: finding.name?.trim() || finding.vulnclass || finding.summary,
+                          })
+                      : undefined
+                  }
                 />
               </CardContent>
             </Card>
@@ -471,6 +497,7 @@ export function FindingCaseFolder({
   presentation = "compact",
   className,
   renderRecords,
+  onReproduce,
 }: {
   row: FindingCaseListRow;
   selectedIds?: Set<string>;
@@ -480,6 +507,7 @@ export function FindingCaseFolder({
   presentation?: "compact" | "records" | "task" | "asset";
   className?: string;
   renderRecords?: (items: Finding[]) => React.ReactNode;
+  onReproduce?: (group: FindingCase) => void;
 }) {
   const { ui } = useUITranslation();
 
@@ -506,7 +534,9 @@ export function FindingCaseFolder({
           ) : (
             <FolderIcon className="size-5 shrink-0 text-muted-foreground" />
           )}
-          <div className="flex min-w-0 flex-1 basis-2/3 flex-col gap-1 sm:basis-auto">
+          <div
+            className={cn("flex min-w-0 flex-1 flex-col gap-1", onReproduce ? "basis-0" : "basis-2/3 sm:basis-auto")}
+          >
             <CardTitle className="truncate text-sm">
               <Link
                 className="hover:underline"
@@ -564,9 +594,22 @@ export function FindingCaseFolder({
               </div>
             ) : null}
           </div>
-          <div className="flex shrink-0 flex-col gap-1">
-            <span className="text-muted-foreground text-xs">{ui("screen.b0c29e51bd5d30")}</span>
-            <FindingSeverityCounts counts={group} />
+          <div className="flex shrink-0 items-center gap-4">
+            <div className="flex flex-col gap-1">
+              <span className="text-muted-foreground text-xs">{ui("screen.b0c29e51bd5d30")}</span>
+              <FindingSeverityCounts counts={group} />
+            </div>
+            {onReproduce ? (
+              <Button
+                size="sm"
+                variant={reproButtonVariant(caseTopSeverity(group))}
+                onClick={() => onReproduce(group)}
+                title={ui("repro.caseActionHint")}
+              >
+                <PlayIcon data-icon="inline-start" />
+                {ui("repro.action")}
+              </Button>
+            ) : null}
           </div>
         </div>
       </CardHeader>

@@ -1,10 +1,10 @@
 export const termsMessages = {
-  "terms.title": "ARTEX Terms of Use and Disclaimer",
+  "terms.title": "Streetz Terms of Use and Disclaimer",
   "terms.version": "Version v1.0 · Effective September 18, 2026 · Read all terms before signing in",
-  "terms.introduction": 'These Terms of Use and Disclaimer (the "Statement") constitute an agreement between you and the ARTEX authors and contributors regarding your use of this software. Read and understand all provisions carefully, especially the disclaimers, limitations of liability and restrictions highlighted in bold or colored blocks.',
+  "terms.introduction": 'These Terms of Use and Disclaimer (the "Statement") constitute an agreement between you and the Streetz authors and contributors regarding your use of this software. Read and understand all provisions carefully, especially the disclaimers, limitations of liability and restrictions highlighted in bold or colored blocks.',
   "terms.acceptance": "By downloading, installing, accessing or using this software in any manner, you acknowledge that you have read, understood and agreed to be bound by this Statement in its entirety.",
   "terms.licenseTitle": "Article 1 · Definitions and open-source license",
-  "terms.license": "ARTEX is open-source software released under the GNU Affero General Public License v3.0 (AGPL-3.0). You may use, copy, modify and distribute it under that license. Any derivative work, including an online service provided to third parties over a network, must also be released under AGPL-3.0 with its complete corresponding source code made available to users. The accompanying LICENSE file contains the full AGPL-3.0 terms.",
+  "terms.license": "Streetz is open-source software released under the GNU Affero General Public License v3.0 (AGPL-3.0). You may use, copy, modify and distribute it under that license. Any derivative work, including an online service provided to third parties over a network, must also be released under AGPL-3.0 with its complete corresponding source code made available to users. The accompanying LICENSE file contains the full AGPL-3.0 terms.",
   "terms.scopeTitle": "Article 2 · Permitted use",
   "terms.scope": "This software is solely for personal learning, code research, discussion of security principles and technical verification in a local, isolated environment that you set up yourself. Permitted purposes include learning, academic research and code review that are neither offensive nor destructive. You must not use this software for any purpose other than those expressly permitted by this article.",
   "terms.prohibitedTitle": "Article 3 · Prohibited conduct",

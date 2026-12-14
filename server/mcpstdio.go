@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"os/exec"
 	"strings"
 	"sync"
@@ -17,6 +16,7 @@ import (
 	"github.com/Autumn-27/norma/mcp"
 	"github.com/Autumn-27/norma/permission"
 	actool "github.com/Autumn-27/norma/tool"
+	"streetz/internal/toolguard"
 )
 
 type stdioRPCRequest struct {
@@ -100,7 +100,7 @@ func newStdioMCPClient(ctx context.Context, server, workDir, command string, env
 		cmd.Dir = workDir
 	}
 	if len(env) > 0 {
-		cmd.Env = os.Environ()
+		cmd.Env = toolguard.SanitizedEnv()
 		for k, v := range env {
 			cmd.Env = append(cmd.Env, k+"="+v)
 		}

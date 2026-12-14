@@ -18,8 +18,8 @@ func TestBashForeground(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("POSIX shell syntax")
 	}
-	tc := &actool.ToolContext{WorkingDir: t.TempDir(), Env: []string{"ARTEX_TEST_MARKER=from-session"}}
-	res, _ := NewBash().Call(context.Background(), []byte(`{"command":"printf '%s %s' \"$ARTEX_TEST_MARKER\" \"$PWD\""}`), tc)
+	tc := &actool.ToolContext{WorkingDir: t.TempDir(), Env: []string{"STREETZ_TEST_MARKER=from-session"}}
+	res, _ := NewBash().Call(context.Background(), []byte(`{"command":"printf '%s %s' \"$STREETZ_TEST_MARKER\" \"$PWD\""}`), tc)
 	cwd, err := filepath.EvalSymlinks(tc.WorkingDir)
 	if err != nil {
 		t.Fatal(err)
@@ -40,12 +40,12 @@ func TestBashBackground(t *testing.T) {
 	t.Setenv("AGENT_CORE_DISABLE_BACKGROUND_TASKS", "")
 	t.Setenv(EnvToolMemoryLimitMB, "0")
 	t.Setenv(EnvToolPidsLimit, "0")
-	mgr, err := actool.NewManager("artex-toolguard-" + filepath.Base(filepath.Dir(t.TempDir())))
+	mgr, err := actool.NewManager("streetz-toolguard-" + filepath.Base(filepath.Dir(t.TempDir())))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(mgr.Cleanup)
-	tc := &actool.ToolContext{Tasks: mgr, WorkingDir: t.TempDir(), Env: []string{"ARTEX_TEST_MARKER=background-session"}}
+	tc := &actool.ToolContext{Tasks: mgr, WorkingDir: t.TempDir(), Env: []string{"STREETZ_TEST_MARKER=background-session"}}
 	invoke := func(command string, timeoutMS int) string {
 		t.Helper()
 		in, _ := json.Marshal(map[string]any{"command": command, "run_in_background": true, "timeout_ms": timeoutMS})
@@ -56,7 +56,7 @@ func TestBashBackground(t *testing.T) {
 		tasks := mgr.List()
 		return tasks[len(tasks)-1].ID
 	}
-	id := invoke(`printf '%s\n' "$ARTEX_TEST_MARKER"; sleep 10`, 500)
+	id := invoke(`printf '%s\n' "$STREETZ_TEST_MARKER"; sleep 10`, 500)
 	info, done := mgr.Wait(context.Background(), id, 5*time.Second)
 	out, err := mgr.Output(id, 1024)
 	if !done || info.Status != actool.TaskFailed || err != nil || !strings.Contains(out, "background-session") || !strings.Contains(out, "timed out") {
@@ -91,13 +91,13 @@ func TestBashBackgroundMemory(t *testing.T) {
 	t.Setenv("AGENT_CORE_DISABLE_BACKGROUND_TASKS", "")
 	t.Setenv(EnvToolMemoryLimitMB, "16")
 	t.Setenv(EnvToolPidsLimit, "0")
-	mgr, err := actool.NewManager("artex-toolguard-memory-" + filepath.Base(filepath.Dir(t.TempDir())))
+	mgr, err := actool.NewManager("streetz-toolguard-memory-" + filepath.Base(filepath.Dir(t.TempDir())))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(mgr.Cleanup)
-	tc := &actool.ToolContext{Tasks: mgr, WorkingDir: t.TempDir(), Env: []string{"ARTEX_TEST_GUARD_CHILD=memory", "ARTEX_TEST_EXECUTABLE=" + os.Args[0]}}
-	res, err := NewBash().Call(context.Background(), []byte(`{"command":"\"$ARTEX_TEST_EXECUTABLE\" -test.run='^TestGuardChild$'", "run_in_background":true, "timeout_ms":5000}`), tc)
+	tc := &actool.ToolContext{Tasks: mgr, WorkingDir: t.TempDir(), Env: []string{"STREETZ_TEST_GUARD_CHILD=memory", "STREETZ_TEST_EXECUTABLE=" + os.Args[0]}}
+	res, err := NewBash().Call(context.Background(), []byte(`{"command":"\"$STREETZ_TEST_EXECUTABLE\" -test.run='^TestGuardChild$'", "run_in_background":true, "timeout_ms":5000}`), tc)
 	if err != nil || res.IsError {
 		t.Fatalf("start background command: %s %v", res.Flatten(), err)
 	}

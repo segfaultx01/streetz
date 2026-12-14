@@ -18,9 +18,9 @@ info() { echo "- $*" >&2; }
 
 usage() {
   cat <<'EOF'
-ARTEX administrator password reset
+Streetz administrator password reset
 
-The login username is always ARTEX. The password is stored as a bcrypt hash in
+The login username is always Streetz. The password is stored as a bcrypt hash in
 the "settings" table under the key auth.password_hash. This script connects to
 the database, generates the hash with pgcrypto and writes it back, which is
 compatible with the bcrypt check in the backend.
@@ -28,15 +28,15 @@ compatible with the bcrypt check in the backend.
 Modes:
   local (default)  Connect with psql from this machine. Connection details are
                    taken from (highest priority first): command-line arguments,
-                   --dsn or $ARTEX_PG_DSN, then the database section of config.json.
+                   --dsn or $STREETZ_PG_DSN, then the database section of config.json.
   docker           Run psql inside the postgres container through
                    "docker compose exec" (or "docker exec").
 
 Usage:
   ./reset-password.sh                          Local, read config.json/env, prompt for the new password
   ./reset-password.sh -p 'NewPass!'            Local, set the password from the argument
-  ./reset-password.sh --dsn postgres://u:p@h:5432/artex
-  ./reset-password.sh -H 127.0.0.1 -P 5433 -U artex -W pass -d artex
+  ./reset-password.sh --dsn postgres://u:p@h:5432/streetz
+  ./reset-password.sh -H 127.0.0.1 -P 5433 -U streetz -W pass -d streetz
   ./reset-password.sh -m docker                Docker deployment (reads POSTGRES_* from .env)
   ./reset-password.sh -m docker -c postgres --exec docker
 
@@ -123,7 +123,7 @@ apply_config_fields() {
 }
 
 if [[ -z "$MODE" ]]; then
-  if [[ -n "$DSN$HOST$USER$DBNAME" || -n "${ARTEX_PG_DSN:-}" || -f "${CONFIG:-config.json}" ]]; then
+  if [[ -n "$DSN$HOST$USER$DBNAME" || -n "${STREETZ_PG_DSN:-}" || -f "${CONFIG:-config.json}" ]]; then
     MODE="local"
   elif command -v docker >/dev/null 2>&1 && [[ -f docker-compose.yml ]]; then
     MODE="docker"
@@ -134,28 +134,31 @@ fi
 info "Deployment mode: $MODE"
 
 if [[ -z "$NEWPASS" ]]; then
-  read -r -s -p "New password (the username is always ARTEX): " NEWPASS; echo >&2
+  read -r -s -p "New password (the username is always Streetz): " NEWPASS; echo >&2
   [[ -n "$NEWPASS" ]] || die "The password must not be empty"
   read -r -s -p "Repeat to confirm: " NEWPASS2; echo >&2
   [[ "$NEWPASS" == "$NEWPASS2" ]] || die "The passwords do not match"
 fi
 [[ -n "$NEWPASS" ]] || die "The password must not be empty"
 
-export ARTEX_RESET_NEWPASS="$NEWPASS"
+export STREETZ_RESET_NEWPASS="$NEWPASS"
 
 SQL=$(cat <<SQL
 \\set ON_ERROR_STOP on
-\\getenv newpw ARTEX_RESET_NEWPASS
+\\getenv newpw STREETZ_RESET_NEWPASS
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
 INSERT INTO settings(key, value)
 VALUES ('$PASS_KEY', crypt(:'newpw', gen_salt('bf', $BCRYPT_COST)))
+ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now();
+INSERT INTO settings(key, value)
+VALUES ('auth.token_version', gen_random_uuid()::text)
 ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now();
 SQL
 )
 
 if [[ "$MODE" == "local" ]]; then
   if [[ -z "$DSN" && -z "$HOST$USER$DBNAME" ]]; then
-    [[ -n "${ARTEX_PG_DSN:-}" ]] && DSN="$ARTEX_PG_DSN"
+    [[ -n "${STREETZ_PG_DSN:-}" ]] && DSN="$STREETZ_PG_DSN"
   fi
   if [[ -z "$DSN" && -z "$HOST$USER$DBNAME" ]]; then
     cfg="${CONFIG:-config.json}"
@@ -183,7 +186,7 @@ if [[ "$MODE" == "local" ]]; then
 
   info "Target database: $target"
   if [[ "$ASSUME_YES" -ne 1 ]]; then
-    read -r -p "Reset the ARTEX password in this database? [y/N] " ans
+    read -r -p "Reset the Streetz password in this database? [y/N] " ans
     [[ "$ans" == "y" || "$ans" == "Y" ]] || die "Cancelled"
   fi
 
@@ -205,23 +208,23 @@ else
   if [[ -f .env ]]; then
     set -a; . ./.env; set +a
   fi
-  DUSER="${USER:-${POSTGRES_USER:-artex}}"
-  DNAME="${DBNAME:-${POSTGRES_DB:-artex}}"
+  DUSER="${USER:-${POSTGRES_USER:-streetz}}"
+  DNAME="${DBNAME:-${POSTGRES_DB:-streetz}}"
   [[ -n "$DBPASS" ]] && export PGPASSWORD="$DBPASS"
   [[ -z "${PGPASSWORD:-}" && -n "${POSTGRES_PASSWORD:-}" ]] && export PGPASSWORD="$POSTGRES_PASSWORD"
 
   info "Target: psql -U $DUSER -d $DNAME inside container $CONTAINER (exec=$EXEC_KIND)"
   if [[ "$ASSUME_YES" -ne 1 ]]; then
-    read -r -p "Reset the ARTEX password in this container database? [y/N] " ans
+    read -r -p "Reset the Streetz password in this container database? [y/N] " ans
     [[ "$ans" == "y" || "$ans" == "Y" ]] || die "Cancelled"
   fi
 
   declare -a EXEC_CMD
   if [[ "$EXEC_KIND" == "compose" ]]; then
-    EXEC_CMD=(docker compose exec -T -e ARTEX_RESET_NEWPASS -e PGPASSWORD "$CONTAINER"
+    EXEC_CMD=(docker compose exec -T -e STREETZ_RESET_NEWPASS -e PGPASSWORD "$CONTAINER"
               psql -U "$DUSER" -d "$DNAME" -v ON_ERROR_STOP=1 -q)
   else
-    EXEC_CMD=(docker exec -i -e ARTEX_RESET_NEWPASS -e PGPASSWORD "$CONTAINER"
+    EXEC_CMD=(docker exec -i -e STREETZ_RESET_NEWPASS -e PGPASSWORD "$CONTAINER"
               psql -U "$DUSER" -d "$DNAME" -v ON_ERROR_STOP=1 -q)
   fi
 
@@ -230,5 +233,5 @@ else
   fi
 fi
 
-unset ARTEX_RESET_NEWPASS
-echo "ARTEX administrator password reset. Log in as ARTEX with the new password (no restart needed)."
+unset STREETZ_RESET_NEWPASS
+echo "Streetz administrator password reset. Log in as Streetz with the new password (no restart needed)."

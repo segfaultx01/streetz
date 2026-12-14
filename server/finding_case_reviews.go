@@ -8,8 +8,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/Autumn-27/artex/intercept"
 	actool "github.com/Autumn-27/norma/tool"
+	"streetz/intercept"
 )
 
 type findingReviewDecision struct {
@@ -209,7 +209,7 @@ func validateUnifiedFindingReport(report string) error {
 		}
 	}
 	if len(missing) > 0 {
-		return fmt.Errorf("Unified report is missing non-empty section(s): %s; complete them before saving", strings.Join(missing, ","))
+		return fmt.Errorf("Unified report is missing non-empty section(s): %s; complete them before saving", strings.Join(missing, ", "))
 	}
 	return nil
 }

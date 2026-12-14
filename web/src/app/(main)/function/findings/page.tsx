@@ -21,7 +21,7 @@ import { toast } from "sonner";
 
 import { FindingCaseList, FindingCaseReviewPanel } from "@/components/finding-case-list";
 import { FindingDateFilter, type FindingDateRange } from "@/components/finding-date-filter";
-import { FindingRetestDialog } from "@/components/finding-retest-dialog";
+import { FindingReproduceSheet } from "@/components/finding-reproduce-sheet";
 import { StatusBadge } from "@/components/status-badge";
 import { TablePagination } from "@/components/table-pagination";
 import { Button } from "@/components/ui/button";
@@ -46,6 +46,7 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useUITranslation } from "@/i18n/use-ui-translation";
 import { api } from "@/lib/api";
 import { getLocalStorageValue, setLocalStorageValue } from "@/lib/local-storage.client";
+import { isActiveRetest, type ReproSubject } from "@/lib/retest";
 import { SEVERITY_FILTER_OPTIONS, statusMeta } from "@/lib/status";
 import type {
   ActiveFindingRetest,
@@ -53,6 +54,7 @@ import type {
   FindingAssetNode,
   FindingCaseListRow,
   FindingGroup,
+  FindingRetest,
   FindingStats,
   FindingStatus,
   Severity,
@@ -72,7 +74,7 @@ import {
   UNASSIGNED_TASK,
 } from "./_components/findings-table";
 
-const FINDING_LIST_PREFERENCE_KEY = "artex_finding_list_preferences";
+const FINDING_LIST_PREFERENCE_KEY = "streetz_finding_list_preferences";
 
 type FindingView = "cases" | "flat" | "grouped" | "asset";
 
@@ -161,7 +163,9 @@ export default function FindingsPage() {
   const [page, setPage] = React.useState(1);
   const [pageSize, setPageSize] = React.useState(10);
   const [deepenFinding, setDeepenFinding] = React.useState<Finding | null>(null);
-  const [retestFinding, setRetestFinding] = React.useState<Finding | null>(null);
+  const [repro, setRepro] = React.useState<{ subject: ReproSubject; autoStart: boolean; focusId?: number } | null>(
+    null,
+  );
   const [activeRetests, setActiveRetests] = React.useState<Record<string, ActiveFindingRetest>>({});
   const activeRetestFingerprint = Object.values(activeRetests)
     .map((item) => item.id)
@@ -206,6 +210,25 @@ export default function FindingsPage() {
       clearTimeout(timer);
     };
   }, [liveUI]);
+
+  function trackStartedRetest(retest: FindingRetest) {
+    const findingId = String(retest.finding_id);
+    if (retest.conversation_id == null || !isActiveRetest(retest)) return;
+    retestRefreshVersion.current++;
+    const active: ActiveFindingRetest = {
+      id: retest.id,
+      finding_id: findingId,
+      conversation_id: retest.conversation_id,
+      status: retest.status === "pending" ? "pending" : "running",
+    };
+    setActiveRetests((current) => ({ ...current, [findingId]: active }));
+  }
+
+  function openReproduce(subject: ReproSubject) {
+    const findingId = "findingId" in subject ? subject.findingId : "";
+    const running = findingId ? activeRetests[findingId] : undefined;
+    setRepro({ subject, autoStart: !running, focusId: running?.id });
+  }
 
   React.useEffect(() => {
     const raw = getLocalStorageValue(FINDING_LIST_PREFERENCE_KEY);
@@ -932,7 +955,7 @@ export default function FindingsPage() {
     saving,
     onSave: saveEdit,
     onStatusChange: updateStatus,
-    onRetest: setRetestFinding,
+    onReproduce: openReproduce,
     activeRetests,
     onDeepen: openDeepen,
     onDelete: deleteFinding,
@@ -1211,6 +1234,7 @@ export default function FindingsPage() {
             onSelect={toggleSelected}
             showReviewPanel={false}
             refreshKey={caseRefreshKey}
+            onReproduce={openReproduce}
           />
         )}
         {view === "grouped" && (
@@ -1342,24 +1366,14 @@ export default function FindingsPage() {
         )}
       </div>
 
-      {retestFinding?.finding_id ? (
-        <FindingRetestDialog
-          key={retestFinding.finding_id}
-          findingId={retestFinding.finding_id}
-          findingName={retestFinding.name || retestFinding.vulnclass || retestFinding.summary}
-          onStarted={(retest) => {
-            const findingId = retestFinding.finding_id;
-            if (!findingId || retest.conversation_id == null || !["pending", "running"].includes(retest.status)) return;
-            retestRefreshVersion.current++;
-            const active: ActiveFindingRetest = {
-              id: retest.id,
-              finding_id: findingId,
-              conversation_id: retest.conversation_id,
-              status: retest.status === "pending" ? "pending" : "running",
-            };
-            setActiveRetests((current) => ({ ...current, [findingId]: active }));
-          }}
-          onClose={() => setRetestFinding(null)}
+      {repro ? (
+        <FindingReproduceSheet
+          key={"findingId" in repro.subject ? repro.subject.findingId : repro.subject.caseId}
+          subject={repro.subject}
+          autoStart={repro.autoStart}
+          focusId={repro.focusId}
+          onStarted={trackStartedRetest}
+          onClose={() => setRepro(null)}
         />
       ) : null}
 

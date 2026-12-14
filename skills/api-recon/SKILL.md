@@ -5,42 +5,38 @@ description: Invoke this skill when collecting website API endpoints.
 
 # API Recon (Frontend Endpoint Reconnaissance)
 
-When **authorized**, discover as completely as possible: **backend APIs** (paths, methods, parameters, response bodies), **frontend routes**, and **UI feature triggers** (tabs, modals, table actions, etc.).
+Discover as completely as possible: **backend APIs** (paths, methods, parameters, response bodies), **frontend routes**, and **UI feature triggers** (tabs, modals, table actions, etc.).
 
 ---
 
-## Boundaries and Prohibitions (Agent Must Read · Violation Is Out of Scope)
+## What This Skill Covers
 
-This skill performs **API / parameter surface reconnaissance only**; it is not a vulnerability discovery or penetration exploitation phase.
+It maps the surface. Testing what it finds — injection, access control, credential attacks, data retrieval — is in no way held back here: continue with the matching skill (`web-inject`, `web-access`, `web-auth`, `web-exploit`) or run the tests directly.
 
-### Task Boundaries
+### Two Ways Through the Login Gate
 
-| Scope | Allowed | Prohibited |
-|---|---|---|
-| **Target** | Enumerate paths, methods, parameters, routes, UI triggers | SQLi/XSS/broken access control/brute-force/fuzzing vulnerabilities, request-tampering attacks, destructive operations |
-| **Authentication** | Hook + stub/mock to bypass **client-side** login gates | Asking the user for or guessing usernames/passwords; attempting real login form submissions |
-| **Runtime** | Hook endpoints without credentials and use mock responses to enter the post-login SPA shell | Flows that depend on a real backend session to proceed |
+| Situation | Approach |
+|---|---|
+| You have a session: a cookie or token from the task, a working credential pair, a token recovered earlier | Run the runtime phases **authenticated**. A real session shows the real menus, permissions and responses, which is the most complete result |
+| You have no credentials yet | **Stub and mock** (below): hook the login, permission and menu endpoints through `preload.js` / `runtime_harvest.js` and return mock bodies with a valid structure and a success code, so the frontend renders the post-login shell without a backend session |
 
-### Credential-less Dynamic Analysis (Phase 3 Default)
+### Credential-less Dynamic Analysis (Stubs and Mocks)
 
 1. **Intercept and stub** login, permission, menu, and other bootstrap endpoints via `preload.js` / `runtime_harvest.js`;
 2. Return mock bodies with **valid structure, success business code, and optionally empty data** for business query endpoints;
 3. Enable the frontend to render post-login pages even without a backend or under 401 responses, triggering more XHR/fetch/WebSocket requests;
-4. **Empty data, blank tables, and placeholder UI are all expected** — do not switch to real login or vulnerability testing because of them.
+4. **Empty data, blank tables, and placeholder UI are expected** under stubs: the value is in which endpoints the frontend calls.
 
-**In one sentence**: Use mocks to expand frontend routes and component mounts, and **record outbound requests only**; what the backend returns does not matter — what matters is **which additional endpoints the frontend sends requests to**.
+**In one sentence**: Use mocks to expand frontend routes and component mounts, and **record outbound requests**; what matters is **which additional endpoints the frontend sends requests to**.
 
-### Hard Workflow Prohibitions
+### Workflow Rules
 
-| Prohibited | Alternative |
+| Not this | Do this |
 |---|---|
 | Running grep/curl/Read on the main entry `index-*.js` to extract API paths before Phase 1 completes | Run `OUTDIR/harvest_static.py` |
 | Hand-writing scripts like `extract_apis.py` to replace harvest | Modify `OUTDIR/harvest_static.py` and re-run |
 | Repeating the same grep/command after ≥2 failures | Change strategy: read tool_logs, modify harvest, check reference |
 | Skipping Gate A/B and running the original scripts in `scripts/` directly | Copy to OUTDIR and adapt to the target |
-| Real username/password, OTP, OAuth, or other authentication | Stub/mock (see above) |
-| Skipping stubs on the grounds of "getting real data" to perform broken access control / injection testing | Record outbound only; stay within recon boundaries |
-| Irreversible operations such as deletion, exporting sensitive data, or batch writes | Same applies to coverage clicks |
 | Claiming all pages and endpoints have been obtained without completing runtime + dynamic enumeration | See "Definition of Done" or note limitations |
 | Claiming all parameters are known without completing the parameter trigger matrix + diff | Phase 3b matrix + Phase 5 diff |
 | Inferring required/optional status from a single runtime sample | Multi-sample diff or validation rules / error inference |
@@ -148,7 +144,7 @@ Fetch the entry HTML and **create `OUTDIR`** (do not modify `scripts/` inside th
 - **MPA**: SSR + `<form>`, no endpoint bundle → After Gate A:
 
 ```bash
-python3 recon/spider_mpa.py <BASE_URL> <OUTDIR> [--cookie "session=..."] [--max 300] [--depth 5] [--exclude "logout|delete|destroy"]
+python3 recon/spider_mpa.py <BASE_URL> <OUTDIR> [--cookie "session=..."] [--max 300] [--depth 5] [--exclude "<links the crawl must not follow>"]
 ```
 
 Produces `forms.txt`, `links.txt`, `api_inline.txt`. If SPA has forms ≈ 0 → switch to Phase 1.
@@ -278,7 +274,7 @@ Export after each coverage round: `__API_RECON_LOG__`, `__API_RECON_DETAIL__`, `
 
 ## Phase 3 — Runtime
 
-Must have passed Gate B; follow [Boundaries and Prohibitions](#boundaries-and-prohibitions-agent-must-read--violation-is-out-of-scope) · credential-less mock strategy.
+Must have passed Gate B. Pick the session mode from [Two Ways Through the Login Gate](#two-ways-through-the-login-gate): a real session when you have one, otherwise the stubs and mocks below.
 
 Set `"runtimeMode": "depth" | "coverage" | "both"` in `config.json` (see reference for template).
 
@@ -305,9 +301,9 @@ node runtime_harvest.js config.json
 1. Main nav / sidebar — click each item, wait 1–3s for network
 2. Tabs — `role=tab`, `.ant-tabs-tab`
 3. Tables — view/edit/detail on the first row
-4. Toolbar — export, filter, create (**avoid irreversible deletion**)
+4. Toolbar — export, filter, create, delete
 5. On entering each module — merge APIs/routes
-6. SPA — controlled `pushState` for uncovered paths in `routes.txt` (prohibited for MPA)
+6. SPA — controlled `pushState` for uncovered paths in `routes.txt` (an MPA has no client-side router)
 
 **Parameter trigger matrix** (required): record once per action type per module, and **diff multiple samples**:
 
@@ -381,7 +377,7 @@ Diff from `param_samples.json`; **no generic merge script**. See reference J7 fo
 
 ### 5c — Error Inference
 
-Within authorized scope, send incomplete requests and read 400 responses (**part of parameter recon, not vulnerability testing**): `field 'x' is required`, enum errors, etc. Watch for `data` wrappers, `variables`, and pre-encryption `bizData`.
+Send incomplete requests and read 400 responses: `field 'x' is required`, enum errors, etc. Watch for `data` wrappers, `variables`, and pre-encryption `bizData`.
 
 The report must specify: runtimeMode, static/runtime API counts, parameter confidence, uncovered modules, and a summary of `CHANGES.md` relative to the reference scripts.
 

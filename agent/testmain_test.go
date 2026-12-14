@@ -5,8 +5,8 @@ import (
 	"os"
 	"testing"
 
-	"github.com/Autumn-27/artex/db"
 	_ "github.com/jackc/pgx/v5/stdlib"
+	"streetz/db"
 )
 
 func TestMain(m *testing.M) {

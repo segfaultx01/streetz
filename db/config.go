@@ -89,7 +89,7 @@ func (d *DB) ProfileByID(id int64) (*LLMProfile, error) {
 
 func (d *DB) PoolProfiles() ([]*LLMProfile, error) {
 	rows, err := d.Query(`SELECT ` + profileColsKey + ` FROM llm_profiles
-WHERE format <> 'jev' AND COALESCE(api_key,'') <> '' AND (is_default OR NOT pool_exclude)
+WHERE COALESCE(api_key,'') <> '' AND (is_default OR NOT pool_exclude)
 ORDER BY is_default DESC, priority DESC, id ASC`)
 	if err != nil {
 		return nil, err
@@ -107,15 +107,6 @@ ORDER BY is_default DESC, priority DESC, id ASC`)
 }
 
 func (d *DB) SaveProfile(p *LLMProfile) (int64, error) {
-	if p.Format == "jev" && p.IsDefault {
-		return 0, ErrJevProfileJudgeOnly
-	}
-	if p.Format == "jev" && p.ID != 0 {
-		var active bool
-		if err := d.QueryRow(`SELECT is_default FROM llm_profiles WHERE id=$1`, p.ID).Scan(&active); err == nil && active {
-			return 0, ErrJevProfileJudgeOnly
-		}
-	}
 	hint := p.APIKeyHint
 	if len(p.APIKey) >= 4 {
 		hint = "…" + p.APIKey[len(p.APIKey)-4:]
@@ -145,7 +136,6 @@ var (
 	ErrActiveLLMProfileDelete      = errors.New("cannot delete the active LLM profile; activate another profile first")
 	ErrLLMProfileReferencesChanged = errors.New("LLM profile references changed while deleting; retry the request")
 	ErrLLMProfileNotFound          = errors.New("LLM profile not found")
-	ErrJevProfileJudgeOnly         = errors.New("Jev System One configuration can only be used for the interception evaluation model, not for Conversations or Tasks")
 )
 
 func (d *DB) DeleteProfile(id int64) error {
@@ -362,15 +352,12 @@ func (d *DB) SetActiveProfile(id int64) error {
 		return err
 	}
 	defer tx.Rollback()
-	var format string
-	if err := tx.QueryRow(`SELECT format FROM llm_profiles WHERE id=$1 FOR KEY SHARE`, id).Scan(&format); err != nil {
+	var exists int64
+	if err := tx.QueryRow(`SELECT id FROM llm_profiles WHERE id=$1 FOR KEY SHARE`, id).Scan(&exists); err != nil {
 		if err == sql.ErrNoRows {
 			return ErrLLMProfileNotFound
 		}
 		return err
-	}
-	if format == "jev" {
-		return ErrJevProfileJudgeOnly
 	}
 	if _, err := tx.Exec(`UPDATE llm_profiles SET is_default=false WHERE is_default`); err != nil {
 		return err
@@ -536,15 +523,6 @@ func (d *DB) SetAgentLLMProfile(key string, id *int64) error {
 	}
 	if err := lockLLMProfileForReference(tx, id); err != nil {
 		return err
-	}
-	if id != nil {
-		var format string
-		if err := tx.QueryRow(`SELECT format FROM llm_profiles WHERE id=$1`, *id).Scan(&format); err != nil {
-			return err
-		}
-		if format == "jev" {
-			return ErrJevProfileJudgeOnly
-		}
 	}
 	if _, err := tx.Exec(`UPDATE agents SET llm_profile_id=$1 WHERE id=$2`, id, agentID); err != nil {
 		return err

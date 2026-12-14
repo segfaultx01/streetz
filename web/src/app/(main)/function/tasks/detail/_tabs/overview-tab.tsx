@@ -29,6 +29,7 @@ import { Switch } from "@/components/ui/switch";
 import { type UITranslate, useUITranslation } from "@/i18n/use-ui-translation";
 import { api } from "@/lib/api";
 import type {
+  Activity,
   AssetInterceptKind,
   AssetInterceptRule,
   Finding,
@@ -40,6 +41,8 @@ import type {
   TaskNode,
   TaskScopeRow,
 } from "@/lib/types";
+
+import { LiveStatusCard } from "./live-status-card";
 
 function fmtTokens(n: number): string {
   if (n >= 1_000_000) return (n / 1_000_000).toFixed(n >= 10_000_000 ? 0 : 1) + "M";
@@ -106,6 +109,7 @@ export function OverviewTab({ taskId }: { taskId: string }) {
 
   const [task, setTask] = React.useState<Task | null>(null);
   const [stats, setStats] = React.useState<Stats | null>(null);
+  const [activity, setActivity] = React.useState<Activity[]>([]);
   const [intents, setIntents] = React.useState<TaskNode[]>([]);
   const [findings, setFindings] = React.useState<Finding[]>([]);
   const [coverage, setCoverage] = React.useState<{
@@ -342,11 +346,12 @@ export function OverviewTab({ taskId }: { taskId: string }) {
       if (loading) return;
       loading = true;
       try {
-        const [taskResp, statsResp, intentsResp, findingsResp] = await Promise.all([
+        const [taskResp, statsResp, intentsResp, findingsResp, activityResp] = await Promise.all([
           api.task(taskId),
           api.stats(taskId),
           api.intents(taskId),
           api.findings(taskId),
+          api.latestActivity(taskId, 80).catch(() => ({ items: [] as Activity[], cursor: 0 })),
         ]);
         if (cancelled) return;
         const activeTask = statsResp.active_task;
@@ -354,17 +359,18 @@ export function OverviewTab({ taskId }: { taskId: string }) {
           activeTask
             ? {
                 ...taskResp,
-                in_flight: activeTask.in_flight,
-                goals_total: activeTask.goals_total,
-                goals_met: activeTask.goals_met,
-                engine_mode: statsResp.engine_mode ?? activeTask.engine_mode,
-                paused: activeTask.paused,
+                in_flight: activeTask.in_flight ?? taskResp.in_flight,
+                goals_total: activeTask.goals_total ?? taskResp.goals_total,
+                goals_met: activeTask.goals_met ?? taskResp.goals_met,
+                engine_mode: statsResp.engine_mode ?? activeTask.engine_mode ?? taskResp.engine_mode,
+                paused: activeTask.paused ?? taskResp.paused,
               }
             : taskResp,
         );
         setStats(statsResp);
         setIntents(intentsResp);
         setFindings(findingsResp);
+        setActivity(activityResp.items);
         api
           .taskCoverage(taskId)
           .then((c) => {
@@ -414,6 +420,7 @@ export function OverviewTab({ taskId }: { taskId: string }) {
 
   return (
     <div className="flex flex-col gap-4">
+      {task && <LiveStatusCard task={task} intents={intents} activity={activity} />}
       { }
       <Card>
         <CardHeader>

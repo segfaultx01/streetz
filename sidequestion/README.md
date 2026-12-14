@@ -1,4 +1,4 @@
-# ARTEX `/btw`
+# Streetz `/btw`
 
 Independent side questions are supported in regular chats, task MainAgent, and the current task's own Workers. Enter `/btw <question>` in the main input box to submit; an empty `/btw` or the "Side Question" button opens the history. Desktop uses a resizable sidebar, and mobile uses a Drawer.
 
@@ -63,4 +63,4 @@ Questions are limited to 4000 characters. Missing snapshot, changed model config
 
 See [VALIDATION.md](VALIDATION.md) for automated checks, real-model usage, and known limitations.
 
-Independent request handling references [Grok CLI side-question.ts (pinned commit)](https://github.com/superagent-ai/grok-cli/blob/fb97af83f06dca873281d60168430f06c8de6324/src/utils/side-question.ts), and execution isolation references [OpenCode (pinned commit)](https://github.com/anomalyco/opencode/tree/b3f1a96c6dd7adeb28b36dd11add1998fc84d67b). ARTEX builds context from norma's structured messages rather than concatenating text from frontend logs.
+Independent request handling references [Grok CLI side-question.ts (pinned commit)](https://github.com/superagent-ai/grok-cli/blob/fb97af83f06dca873281d60168430f06c8de6324/src/utils/side-question.ts), and execution isolation references [OpenCode (pinned commit)](https://github.com/anomalyco/opencode/tree/b3f1a96c6dd7adeb28b36dd11add1998fc84d67b). Streetz builds context from norma's structured messages rather than concatenating text from frontend logs.

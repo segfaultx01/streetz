@@ -1,26 +1,34 @@
 ---
 name: playwright-cli
-description: Automate browser interactions, test web pages and work with Playwright tests.
+description: Drive a real browser from the shell with playwright-cli (open pages, read the rendered DOM, click, type, run JavaScript, take screenshots). Use when a target is a single-page app, when a page visit itself is the evidence (DOM XSS, client-side routing), when a form must be operated like a user would, or when a screenshot is needed as proof.
 allowed-tools: Bash(playwright-cli:*) Bash(npx:*) Bash(npm:*)
 ---
 
 # Browser Automation with playwright-cli
 
+Only Chromium is installed in the Streetz image. Open every session with `--browser chromium`: the
+default looks for Google Chrome, which is not there. Several workers share the container: use a
+session name of your own for every command (`-s=<intent id>`) and close it when you are done, or you
+take over another worker's browser. Run the commands from the intent's working directory;
+screenshots and snapshots are written there.
+
 ## Quick start
 
 ```bash
-# open new browser
-playwright-cli open
-# navigate to a page
-playwright-cli goto https://playwright.dev
+# open a browser on a page, in a session of your own (one worker = one session name)
+playwright-cli -s=i12 open --browser chromium https://example.com/
+# read the rendered page as a snapshot; element refs like e15 come from it
+playwright-cli -s=i12 snapshot
 # interact with the page using refs from the snapshot
-playwright-cli click e15
-playwright-cli type "page.click"
-playwright-cli press Enter
+playwright-cli -s=i12 click e15
+playwright-cli -s=i12 type "page.click"
+playwright-cli -s=i12 press Enter
+# run JavaScript in the page
+playwright-cli -s=i12 eval "document.title"
 # take a screenshot (rarely used, as snapshot is more common)
-playwright-cli screenshot
+playwright-cli -s=i12 screenshot
 # close the browser
-playwright-cli close
+playwright-cli -s=i12 close
 ```
 
 ## Commands
@@ -209,7 +217,8 @@ playwright-cli list --json
 
 ## Open parameters
 ```bash
-# Use specific browser when creating session
+# Use specific browser when creating session (only chromium is installed in the image)
+playwright-cli open --browser=chromium
 playwright-cli open --browser=chrome
 playwright-cli open --browser=firefox
 playwright-cli open --browser=webkit
@@ -351,7 +360,7 @@ npx --no-install playwright --version
 When local version is available, use `npx playwright cli` in all commands. Otherwise, install `playwright-cli` as a global command:
 
 ```bash
-npm install -g @playwright/cli@latest
+npm install -g @playwright/cli@0.1.25
 ```
 
 ## Example: Form submission

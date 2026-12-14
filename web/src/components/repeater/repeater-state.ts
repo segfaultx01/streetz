@@ -2,7 +2,7 @@ import type { RepeaterSendResponse } from "@/lib/types";
 
 import { extractHttpHost, type RepeaterInitial } from "./repeater-http";
 
-export const STORAGE_KEY = "artex_repeater_workspace_v1";
+export const STORAGE_KEY = "streetz_repeater_workspace_v1";
 export const MAX_HISTORY = 20;
 export const MAX_RESPONSE_CHARS = 256 * 1024;
 export const MAX_STORAGE_BYTES = 4 * 1024 * 1024;

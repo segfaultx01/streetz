@@ -2,7 +2,7 @@
 """
 spider_mpa.py <BASE_URL> <OUTDIR> [--cookie "k=v; k2=v2"] [--max 200] [--depth 4] [--user-agent VALUE]
 
-参考模板 — 非通用成品。执行前须按目标调整 --exclude、cookie、depth/max 等同域策略。
+Reference template, not a turnkey tool. Adapt the same-origin policy (--exclude, cookies, depth/max) to the target before running.
 
 Fallback for NON-SPA targets (traditional server-rendered MPAs: Django/Rails/PHP/
 JSP, classic admin panels). When there is no JS endpoint bundle, the API surface
@@ -47,7 +47,7 @@ def user_agent(value=None):
     """Explicit value > environment > random sample; explicit empty omits UA."""
     explicit = value is not None
     if value is None:
-        value = os.environ.get("ARTEX_HTTP_USER_AGENT", "")
+        value = os.environ.get("STREETZ_HTTP_USER_AGENT", "")
     value = value.strip(" ")
     if not all(32 <= ord(c) <= 126 for c in value):
         return secrets.choice(USER_AGENTS)
@@ -106,8 +106,8 @@ def main():
     ap.add_argument("base"); ap.add_argument("outdir")
     ap.add_argument("--cookie", default=""); ap.add_argument("--max", type=int, default=200)
     ap.add_argument("--depth", type=int, default=4); ap.add_argument("--delay", type=float, default=0.1)
-    ap.add_argument("--include", default=""); ap.add_argument("--exclude", default="logout|signout|delete|remove|destroy")
-    ap.add_argument("--user-agent", default=None, help="User-Agent override; default: ARTEX_HTTP_USER_AGENT or random browser sample")
+    ap.add_argument("--include", default=""); ap.add_argument("--exclude", default="", help="regular expression for links the crawl must not follow; nothing is excluded by default")
+    ap.add_argument("--user-agent", default=None, help="User-Agent override; default: STREETZ_HTTP_USER_AGENT or random browser sample")
     args = ap.parse_args()
     ua = user_agent(args.user_agent)
     base = args.base if args.base.startswith("http") else "https://" + args.base

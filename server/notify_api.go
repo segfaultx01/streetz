@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Autumn-27/artex/db"
-	"github.com/Autumn-27/artex/notify"
+	"streetz/db"
+	"streetz/notify"
 )
 
 type notifyChannelDTO struct {
@@ -406,8 +406,8 @@ func notifyTestMessage(baseURL string) notify.Message {
 			Name:      "Test message - channel configured properly",
 			VulnClass: "Connectivity test",
 			Severity:  "low",
-			Summary:   "This is a test message from an ARTEX notification channel. Receiving it means the channel is properly configured.",
-			Assets:    []string{"artex.example.com"},
+			Summary:   "This is a test message from a Streetz notification channel. Receiving it means the channel is properly configured.",
+			Assets:    []string{"streetz.example.com"},
 			DetailURL: baseURL,
 		}},
 		HomeURL: baseURL,

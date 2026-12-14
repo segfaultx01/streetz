@@ -1115,8 +1115,8 @@ type TaskListMetrics struct {
 	Findings       FindingSeverityCounts
 }
 
-func (d *DB) TaskListMetricsAll() (map[int64]TaskListMetrics, error) {
-	rows, err := d.Query(`
+func (d *DB) TaskListMetricsAll(taskIDs ...string) (map[int64]TaskListMetrics, error) {
+	query := `
 		SELECT task.exploration_id,
 		       COALESCE(token_metrics.input_tokens,0),
 		       COALESCE(token_metrics.output_tokens,0),
@@ -1165,7 +1165,13 @@ func (d *DB) TaskListMetricsAll() (map[int64]TaskListMetrics, error) {
 			FROM findings
 			WHERE task_id=task.id
 		) finding_metrics ON true
-		WHERE task.deleted_at IS NULL`)
+		WHERE task.deleted_at IS NULL`
+	var args []any
+	if len(taskIDs) > 0 && strings.TrimSpace(taskIDs[0]) != "" {
+		query += ` AND task.id=$1`
+		args = append(args, taskIDs[0])
+	}
+	rows, err := d.Query(query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -1279,32 +1285,62 @@ func (s *ExplorationStore) ActivityList(nodeID *int64, sinceID int64, limit int)
 	}
 	var rows *sql.Rows
 	var err error
-	const cols = `id, node_id, COALESCE(worker,''), COALESCE(kind,''), COALESCE(tool,''), COALESCE(tool_use_id,''), is_error, COALESCE(summary,''), metadata, created_at, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, main_seg`
 	if nodeID != nil {
-		rows, err = s.db.Query(`SELECT `+cols+`
+		rows, err = s.db.Query(`SELECT `+activityCols+`
 FROM activity WHERE exploration_id=$1 AND node_id=$2 AND id>$3 ORDER BY id LIMIT $4`, s.expID, *nodeID, sinceID, limit)
 	} else {
-		rows, err = s.db.Query(`SELECT `+cols+`
+		rows, err = s.db.Query(`SELECT `+activityCols+`
 FROM activity WHERE exploration_id=$1 AND id>$2 ORDER BY id LIMIT $3`, s.expID, sinceID, limit)
 	}
 	if err != nil {
 		return nil, sinceID, err
 	}
 	defer rows.Close()
-	out := []Activity{}
 	cursor := sinceID
+	out, err := scanActivities(rows, &cursor)
+	if err != nil {
+		return nil, sinceID, err
+	}
+	return out, cursor, rows.Err()
+}
+
+const activityCols = `id, node_id, COALESCE(worker,''), COALESCE(kind,''), COALESCE(tool,''), COALESCE(tool_use_id,''), is_error, COALESCE(summary,''), metadata, created_at, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, main_seg`
+
+func (s *ExplorationStore) ActivityLatest(limit int) ([]Activity, error) {
+	if limit <= 0 {
+		limit = 50
+	}
+	rows, err := s.db.Query(`SELECT `+activityCols+`
+FROM activity WHERE exploration_id=$1 ORDER BY id DESC LIMIT $2`, s.expID, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	cursor := int64(0)
+	out, err := scanActivities(rows, &cursor)
+	if err != nil {
+		return nil, err
+	}
+	for i, j := 0, len(out)-1; i < j; i, j = i+1, j-1 {
+		out[i], out[j] = out[j], out[i]
+	}
+	return out, rows.Err()
+}
+
+func scanActivities(rows *sql.Rows, cursor *int64) ([]Activity, error) {
+	out := []Activity{}
 	for rows.Next() {
 		var a Activity
 		if err := rows.Scan(&a.ID, &a.NodeID, &a.Worker, &a.Kind, &a.Tool, &a.ToolUseID, &a.IsError, &a.Summary, &a.Metadata, &a.CreatedAt,
 			&a.InputTokens, &a.OutputTokens, &a.CacheReadTokens, &a.CacheWriteTokens, &a.MainSeg); err != nil {
-			return nil, sinceID, err
+			return nil, err
 		}
-		if a.ID > cursor {
-			cursor = a.ID
+		if a.ID > *cursor {
+			*cursor = a.ID
 		}
 		out = append(out, a)
 	}
-	return out, cursor, rows.Err()
+	return out, rows.Err()
 }
 
 func (s *ExplorationStore) ActivityListForTerminalIntent(nodeID, sinceID int64, limit int) ([]Activity, int64, error) {

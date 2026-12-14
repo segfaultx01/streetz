@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
-	"os"
 	"os/exec"
 	"runtime"
 	"strings"
@@ -110,10 +109,7 @@ func platformShellCmd() (string, []string) {
 }
 
 func mergedEnv(extra []string) []string {
-	if len(extra) == 0 {
-		return nil
-	}
-	return append(os.Environ(), extra...)
+	return append(SanitizedEnv(), extra...)
 }
 
 func timeoutNote(limit time.Duration) string {

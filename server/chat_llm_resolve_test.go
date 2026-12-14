@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Autumn-27/artex/db"
+	"streetz/db"
 )
 
 func TestChatUnavailableReasonDistinguishesStates(t *testing.T) {
@@ -25,8 +25,8 @@ func TestChatUnavailableReasonDistinguishesStates(t *testing.T) {
 		_ = m.pg.DeleteProfile(p.ID)
 	}
 
-	if reason := s.chatUnavailableReason(); !strings.Contains(reason, "not configured") {
-		t.Fatalf("no-profile reason=%q, want not configured", reason)
+	if reason := s.chatUnavailableReason(); !strings.Contains(reason, "No LLM configured yet") {
+		t.Fatalf("no-profile reason=%q, want No LLM configured yet", reason)
 	}
 
 	id, err := m.pg.SaveProfile(&db.LLMProfile{Name: "p1", Format: "anthropic", Model: "claude-x", APIKey: "sk-test"})
@@ -38,14 +38,14 @@ func TestChatUnavailableReasonDistinguishesStates(t *testing.T) {
 		_ = m.pg.DeleteProfile(id)
 	})
 
-	if reason := s.chatUnavailableReason(); !strings.Contains(reason, "none active") {
-		t.Fatalf("inactive reason=%q, want none active", reason)
+	if reason := s.chatUnavailableReason(); !strings.Contains(reason, "No active LLM configuration") {
+		t.Fatalf("inactive reason=%q, want No active LLM configuration", reason)
 	}
 
 	if err := m.pg.SetActiveProfile(id); err != nil {
 		t.Fatal(err)
 	}
-	if reason := s.chatUnavailableReason(); strings.Contains(reason, "not configured") || strings.Contains(reason, "none active") {
+	if reason := s.chatUnavailableReason(); strings.Contains(reason, "No LLM configured yet") || strings.Contains(reason, "No active LLM configuration") {
 		t.Fatalf("active reason=%q should not report missing/inactive", reason)
 	}
 }

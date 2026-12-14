@@ -7,8 +7,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Autumn-27/artex/intercept"
 	"github.com/Autumn-27/norma/hook"
+	"streetz/intercept"
 )
 
 type AuditEntry struct {
@@ -98,7 +98,7 @@ func (g *Guard) applyIntercept(ctx context.Context, ev hook.Event) hook.Result {
 }
 
 func systemBlockMessage(reason string) string {
-	return "[ARTEX Platform Control - Out-of-Scope Defense] This call was intercepted by the platform." +
+	return "[Streetz Platform Control - Out-of-Scope Defense] This call was intercepted by the platform." +
 		"Reason:" + reason + ". This operation is prohibited."
 }
 

@@ -44,6 +44,7 @@ import { api } from "@/lib/api";
 import type { LLMProfile, Task } from "@/lib/types";
 import { MAX_TASK_WORKER_COUNT, parseWorkerCountInput } from "@/lib/types";
 
+import { HeaderFacts } from "./_components/header-facts";
 import { AssetsTab } from "./_tabs/assets-tab";
 import { BroadcastTab } from "./_tabs/broadcast-tab";
 import { CoverageGraphTab } from "./_tabs/coverage-graph-tab";
@@ -57,8 +58,8 @@ import { RetestsTab } from "./_tabs/retests-tab";
 import { SessionsTab } from "./_tabs/sessions-tab";
 
 const TABS = (ui: UITranslate) => [
-  { value: "sessions", label: ui("screen.a63280253f17d4") },
   { value: "overview", label: ui("screen.a33db573055626") },
+  { value: "sessions", label: ui("screen.a63280253f17d4") },
   { value: "graph", label: ui("screen.f9b10d9cd9b388") },
   { value: "broadcast", label: ui("screen.10542494b3437a") },
   { value: "findings", label: ui("screen.10493d06b90f6b") },
@@ -300,10 +301,10 @@ function TaskDetailInner() {
   const [task, setTask] = React.useState<Task | null>(null);
   const [paused, setPaused] = React.useState(false);
   const [loaded, setLoaded] = React.useState(false);
-  const requestedTab = searchParams.get("tab") ?? "sessions";
+  const requestedTab = searchParams.get("tab") ?? "overview";
   const normalizedRequestedTab = requestedTab === "http-history" ? "traffic" : requestedTab;
   const [tab, setTab] = React.useState(
-    TABS(ui).some((item) => item.value === normalizedRequestedTab) ? normalizedRequestedTab : "sessions",
+    TABS(ui).some((item) => item.value === normalizedRequestedTab) ? normalizedRequestedTab : "overview",
   );
   React.useEffect(() => {
     if (TABS(liveUI).some((item) => item.value === normalizedRequestedTab)) setTab(normalizedRequestedTab);
@@ -364,11 +365,11 @@ function TaskDetailInner() {
         const base = { ...task };
         const at = s?.active_task;
         if (at) {
-          base.in_flight = at.in_flight;
-          base.goals_total = at.goals_total;
-          base.goals_met = at.goals_met;
-          base.engine_mode = s?.engine_mode ?? at.engine_mode;
-          base.paused = at.paused;
+          base.in_flight = at.in_flight ?? base.in_flight;
+          base.goals_total = at.goals_total ?? base.goals_total;
+          base.goals_met = at.goals_met ?? base.goals_met;
+          base.engine_mode = s?.engine_mode ?? at.engine_mode ?? base.engine_mode;
+          base.paused = at.paused ?? base.paused ?? false;
         }
         setTask(base);
         setPaused(at?.paused ?? base.paused ?? false);
@@ -530,7 +531,10 @@ function TaskDetailInner() {
             {controlLabel}
           </Button>
         </div>
-        <p className="truncate text-xs text-muted-foreground">{task.goal}</p>
+        <HeaderFacts task={task} />
+        <p className="text-muted-foreground truncate text-xs" title={task.goal}>
+          {task.goal}
+        </p>
         <TaskWorkerControl
           key={task.id}
           task={task}

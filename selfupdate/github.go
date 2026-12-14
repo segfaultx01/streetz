@@ -3,19 +3,39 @@ package selfupdate
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
+	"os"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
-	"github.com/Autumn-27/artex/internal/httpidentity"
+	"streetz/internal/httpidentity"
 )
 
-const Repo = "RuoJi6/ARTEX"
+const UpdateRepoEnv = "STREETZ_UPDATE_REPO"
 
-const latestURL = "https://api.github.com/repos/" + Repo + "/releases/latest"
+var ErrUpdatesDisabled = errors.New("online updates are disabled in this build; set STREETZ_UPDATE_REPO to owner/repo to enable them")
+
+var repoPattern = regexp.MustCompile(`^[\w.-]+/[\w.-]+$`)
+
+func Repo() string {
+	return strings.TrimSpace(os.Getenv(UpdateRepoEnv))
+}
+
+func latestURL() (string, error) {
+	repo := Repo()
+	if repo == "" {
+		return "", ErrUpdatesDisabled
+	}
+	if !repoPattern.MatchString(repo) {
+		return "", fmt.Errorf("%s must look like owner/repo, got %q", UpdateRepoEnv, repo)
+	}
+	return "https://api.github.com/repos/" + repo + "/releases/latest", nil
+}
 
 var allowedHosts = map[string]bool{
 	"api.github.com":                       true,
@@ -106,7 +126,11 @@ func checkURL(u *url.URL) error {
 }
 
 func FetchLatest(ctx context.Context, c *http.Client) (*Release, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, latestURL, nil)
+	url, err := latestURL()
+	if err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -126,7 +150,7 @@ func FetchLatest(ctx context.Context, c *http.Client) (*Release, error) {
 	case resp.StatusCode == http.StatusForbidden, resp.StatusCode == http.StatusTooManyRequests:
 		return nil, fmt.Errorf("GitHub API rate limit exceeded (60 requests/hour); please try again later")
 	case resp.StatusCode == http.StatusNotFound:
-		return nil, fmt.Errorf("repository %s is inaccessible or has no published release yet", Repo)
+		return nil, fmt.Errorf("repository %s is inaccessible or has no published release yet", Repo())
 	case resp.StatusCode != http.StatusOK:
 		return nil, fmt.Errorf("GitHub returned %d", resp.StatusCode)
 	}
@@ -142,7 +166,7 @@ func FetchLatest(ctx context.Context, c *http.Client) (*Release, error) {
 }
 
 func AssetName(tag, goos, goarch string) string {
-	return fmt.Sprintf("artex-%s-%s-%s.zip", strings.TrimPrefix(tag, "v"), goos, goarch)
+	return fmt.Sprintf("streetz-%s-%s-%s.zip", strings.TrimPrefix(tag, "v"), goos, goarch)
 }
 
 func (r *Release) FindAsset(name string) (Asset, bool) {

@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Autumn-27/artex/notify"
+	"streetz/notify"
 )
 
 func notifyTestDB(t *testing.T) *DB {
@@ -744,7 +744,7 @@ func TestFinishFindingRetestEmitsStatusChange(t *testing.T) {
 	}
 	t.Cleanup(func() { d.Exec(`DELETE FROM notification_events WHERE finding_id=$1`, f.FindingID) })
 
-	rt, _, _, err := d.CreateFindingRetest(ctx, f.FindingID, "Recheck")
+	rt, _, _, err := d.CreateFindingRetest(ctx, f.FindingID, "Recheck", RetestModeRetest)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -754,7 +754,7 @@ func TestFinishFindingRetestEmitsStatusChange(t *testing.T) {
 	if ok, err := d.StartFindingRetest(ctx, rt.ID); err != nil || !ok {
 		t.Fatalf("start retest failed: ok=%v err=%v", ok, err)
 	}
-	if err := d.RecordFindingRetestResult(ctx, *rt.ConversationID, "fixed", "Fixed", "Evidence"); err != nil {
+	if err := d.RecordFindingRetestResult(ctx, *rt.ConversationID, RetestResult{Verdict: "fixed", Summary: "Fixed", Evidence: "Evidence", Baseline: "control"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := d.FinishFindingRetest(rt.ID, "completed", ""); err != nil {

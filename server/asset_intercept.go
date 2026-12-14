@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/Autumn-27/artex/db"
+	"streetz/db"
 )
 
 func (s *Server) assetInterceptListRules(w http.ResponseWriter, r *http.Request) {

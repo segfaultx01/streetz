@@ -11,12 +11,12 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/Autumn-27/artex/agent"
-	"github.com/Autumn-27/artex/db"
-	"github.com/Autumn-27/artex/intercept"
 	"github.com/Autumn-27/norma/harness"
 	"github.com/Autumn-27/norma/llm"
 	"github.com/jackc/pgx/v5/pgconn"
+	"streetz/agent"
+	"streetz/db"
+	"streetz/intercept"
 )
 
 func isFKViolation(err error) bool {
@@ -655,7 +655,9 @@ func (e *Engine) Run(ctx context.Context, t *Task) {
 	pool := &taskWorkerPool{runtime: rt, task: t, loops: make(map[string]*workerSlotRuntime)}
 	e.workerPools.Store(t.ID, pool)
 	e.deleteMu.RUnlock()
-	e.touch(t.ID)
+	if !e.IsPaused(t.ID) {
+		e.touch(t.ID)
+	}
 	runTaskRoutine(rt, func(loopCtx context.Context) { e.plannerLoop(loopCtx, t) })
 	e.ReconcileWorkers(t)
 	e.startDeadlineCoordinator(ctx, t)

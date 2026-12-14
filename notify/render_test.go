@@ -96,8 +96,8 @@ func TestAssetLineOmitsExcess(t *testing.T) {
 		t.Fatalf("Should list all when under limit, got %q", got)
 	}
 	got := assetLine([]string{"a", "b", "c", "d", "e"}, 2)
-	if !strings.Contains(got, "and 5 total") {
-		t.Fatalf("Should indicate total of 5, got %q", got)
+	if got != "a, b and 3 more (5 total)" {
+		t.Fatalf("Should list the first two and the remainder count, got %q", got)
 	}
 }
 

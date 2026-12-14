@@ -9,9 +9,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Autumn-27/artex/db"
-	"github.com/Autumn-27/artex/mcphttp"
 	actool "github.com/Autumn-27/norma/tool"
+	"streetz/db"
+	"streetz/mcphttp"
 )
 
 type mcpClient interface {
@@ -20,6 +20,8 @@ type mcpClient interface {
 }
 
 var lookPath = exec.LookPath
+
+const bundledPlaywrightMCP = "0.0.86"
 
 func resolveStdioMCPCommand(command string, args []string) (string, []string) {
 	out := append([]string(nil), args...)
@@ -56,6 +58,10 @@ func resolveStdioMCPCommand(command string, args []string) (string, []string) {
 	}
 	if !hasYes {
 		out = append([]string{"-y"}, out...)
+		pkgIdx++
+	}
+	if out[pkgIdx] == "@playwright/mcp" {
+		out[pkgIdx] = "@playwright/mcp@" + bundledPlaywrightMCP
 	}
 	return command, out
 }

@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Autumn-27/artex/db"
+	"streetz/db"
 )
 
 func TestRemarksRoundTripPreservesExecutionState(t *testing.T) {
@@ -132,7 +132,7 @@ func TestRemarksRoundTripPreservesExecutionState(t *testing.T) {
 				status        int
 			}{
 				{`{}`, true, 400}, {`{"remark":null}`, true, 400}, {`{"remark":123}`, true, 400}, {`{`, true, 400},
-				{`{"remark":"` + strings.Repeat("text", maxRemarkRunes+1) + `"}`, true, 400},
+				{`{"remark":"` + strings.Repeat("é", maxRemarkRunes+1) + `"}`, true, 400},
 				{`{"remark":"` + strings.Repeat("x", maxTaskMetadataRequestSize) + `"}`, true, 413},
 				{`{"remark":"denied"}`, false, 401},
 			}
@@ -168,7 +168,7 @@ func TestRemarksRoundTripPreservesExecutionState(t *testing.T) {
 	if renamed.Name != "Inline Rename" || renamed.Remark != note || renamed.Status != original.Status || renamed.Enabled != original.Enabled || renamed.LastWindowKey != original.LastWindowKey || renamed.LastError != original.LastError || !renamed.LastTransitionAt.Equal(*original.LastTransitionAt) || len(renamed.TaskIDs) != 1 || renamed.TaskIDs[0] != taskID {
 		t.Fatalf("rename changed calendar state or metadata: %+v", renamed)
 	}
-	for _, body := range []string{`{}`, `{"name":null}`, `{"name":" "}`, `{"name":123}`, `{"name":"` + strings.Repeat("text", maxTaskNameRunes+1) + `"}`, `{"name":"must not apply","remark":"` + strings.Repeat("text", maxRemarkRunes+1) + `"}`} {
+	for _, body := range []string{`{}`, `{"name":null}`, `{"name":" "}`, `{"name":123}`, `{"name":"` + strings.Repeat("é", maxTaskNameRunes+1) + `"}`, `{"name":"must not apply","remark":"` + strings.Repeat("é", maxRemarkRunes+1) + `"}`} {
 		if rec := request(metadataPath, body, true); rec.Code != 400 {
 			t.Fatalf("invalid rename: %d %s", rec.Code, rec.Body.String())
 		}

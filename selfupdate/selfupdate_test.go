@@ -15,11 +15,11 @@ func testPaths(t *testing.T) Paths {
 	dir := t.TempDir()
 	return Paths{
 		Dir:     dir,
-		Current: filepath.Join(dir, "artex"),
-		New:     filepath.Join(dir, "artex.new"),
-		Sum:     filepath.Join(dir, "artex.new.sha256"),
-		Old:     filepath.Join(dir, "artex.old"),
-		Marker:  filepath.Join(dir, "artex.upgrade.json"),
+		Current: filepath.Join(dir, "streetz"),
+		New:     filepath.Join(dir, "streetz.new"),
+		Sum:     filepath.Join(dir, "streetz.new.sha256"),
+		Old:     filepath.Join(dir, "streetz.old"),
+		Marker:  filepath.Join(dir, "streetz.upgrade.json"),
 	}
 }
 
@@ -152,13 +152,13 @@ func TestApplyStagedHappyPath(t *testing.T) {
 		t.Error("status should be Pending after swap")
 	}
 	if !strings.Contains(readAll(t, p.Current), "new") {
-		t.Error("artex should have been replaced with the new version")
+		t.Error("streetz should have been replaced with the new version")
 	}
 	if !strings.Contains(readAll(t, p.Old), "old") {
-		t.Error("previous version should be backed up to artex.old")
+		t.Error("previous version should be backed up to streetz.old")
 	}
 	if _, err := os.Stat(p.New); !os.IsNotExist(err) {
-		t.Error("artex.new should be gone after swap")
+		t.Error("streetz.new should be gone after swap")
 	}
 	if _, err := os.Stat(p.Sum); !os.IsNotExist(err) {
 		t.Error("checksum file should be cleaned up after swap")
@@ -277,17 +277,17 @@ func TestParseSums(t *testing.T) {
 		linuxSum = "1111111111111111111111111111111111111111111111111111111111111111"
 		winSum   = "ABCDEF0000000000000000000000000000000000000000000000000000000000"
 	)
-	raw := linuxSum + "  artex-0.3.8-linux-amd64.zip\n" +
-		winSum + " *artex-0.3.8-windows-amd64.zip\n" +
+	raw := linuxSum + "  streetz-0.3.8-linux-amd64.zip\n" +
+		winSum + " *streetz-0.3.8-windows-amd64.zip\n" +
 		"\n" +
 		"garbage line\n" +
-		"deadbeef  artex-0.3.8-darwin-arm64.zip\n"
+		"deadbeef  streetz-0.3.8-darwin-arm64.zip\n"
 
 	out := parseSums(raw)
-	if out["artex-0.3.8-linux-amd64.zip"] != linuxSum {
+	if out["streetz-0.3.8-linux-amd64.zip"] != linuxSum {
 		t.Errorf("failed to parse linux entry: %v", out)
 	}
-	if got := out["artex-0.3.8-windows-amd64.zip"]; got != strings.ToLower(winSum) {
+	if got := out["streetz-0.3.8-windows-amd64.zip"]; got != strings.ToLower(winSum) {
 		t.Errorf("windows entry error (* prefix should be stripped and digest lowercased): %q", got)
 	}
 	if len(out) != 2 {
@@ -297,7 +297,7 @@ func TestParseSums(t *testing.T) {
 
 func TestExtractBinaryFindsNestedEntry(t *testing.T) {
 	if runtime.GOOS == "windows" {
-		t.Skip("binary basename in archive is artex.exe on Windows; this test case uses Unix naming")
+		t.Skip("binary basename in archive is streetz.exe on Windows; this test case uses Unix naming")
 	}
 	dir := t.TempDir()
 	zipPath := filepath.Join(dir, "release.zip")
@@ -308,10 +308,10 @@ func TestExtractBinaryFindsNestedEntry(t *testing.T) {
 	}
 	zw := zip.NewWriter(f)
 	for name, body := range map[string]string{
-		"artex-0.3.8-linux-amd64/README.md":           "readme",
-		"artex-0.3.8-linux-amd64/skills/a.md":         "skill",
-		"artex-0.3.8-linux-amd64/artex":               "#!/bin/sh\nexit 0\n",
-		"artex-0.3.8-linux-amd64/config.example.json": "{}",
+		"streetz-0.3.8-linux-amd64/README.md":           "readme",
+		"streetz-0.3.8-linux-amd64/skills/a.md":         "skill",
+		"streetz-0.3.8-linux-amd64/streetz":             "#!/bin/sh\nexit 0\n",
+		"streetz-0.3.8-linux-amd64/config.example.json": "{}",
 	} {
 		w, err := zw.Create(name)
 		if err != nil {
@@ -331,7 +331,7 @@ func TestExtractBinaryFindsNestedEntry(t *testing.T) {
 		t.Fatalf("extractBinary: %v", err)
 	}
 	if got := readAll(t, dst); !strings.Contains(got, "exit 0") {
-		t.Errorf("extracted file is not the artex executable: %q", got)
+		t.Errorf("extracted file is not the streetz executable: %q", got)
 	}
 	info, err := os.Stat(dst)
 	if err != nil {
@@ -350,7 +350,7 @@ func TestExtractBinaryMissingEntry(t *testing.T) {
 		t.Fatal(err)
 	}
 	zw := zip.NewWriter(f)
-	w, _ := zw.Create("artex-0.3.8-linux-amd64/README.md")
+	w, _ := zw.Create("streetz-0.3.8-linux-amd64/README.md")
 	_, _ = w.Write([]byte("readme"))
 	_ = zw.Close()
 	f.Close()
@@ -363,7 +363,7 @@ func TestExtractBinaryMissingEntry(t *testing.T) {
 func TestCheckURLRejectsNonGitHub(t *testing.T) {
 	bad := []string{
 		"http://github.com/x",
-		"https://evil.com/artex.zip",
+		"https://evil.com/streetz.zip",
 		"https://github.com.evil.com/x",
 		"https://raw.githubusercontent.com.evil.com/x",
 	}
@@ -387,10 +387,10 @@ func TestCheckURLRejectsNonGitHub(t *testing.T) {
 }
 
 func TestAssetNameMatchesBuildScript(t *testing.T) {
-	if got := AssetName("v0.3.8", "linux", "amd64"); got != "artex-0.3.8-linux-amd64.zip" {
+	if got := AssetName("v0.3.8", "linux", "amd64"); got != "streetz-0.3.8-linux-amd64.zip" {
 		t.Errorf("AssetName = %q", got)
 	}
-	if got := AssetName("0.3.8", "windows", "amd64"); got != "artex-0.3.8-windows-amd64.zip" {
+	if got := AssetName("0.3.8", "windows", "amd64"); got != "streetz-0.3.8-windows-amd64.zip" {
 		t.Errorf("AssetName = %q", got)
 	}
 }

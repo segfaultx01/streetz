@@ -2,10 +2,10 @@
 """
 harvest_static.py <BASE_URL> <OUTDIR> [--user-agent VALUE]
 
-参考模板 — 非通用成品。执行前须按目标站点调整，常见改动：
-  - extract_endpoints 正则（endpoint 方言）
-  - webpack/Vite manifest 解析逻辑
-  - 微前端 publicPath、重试策略
+Reference template, not a turnkey tool. Adapt it to the target site before running; usual changes:
+  - the extract_endpoints regex (endpoint dialect)
+  - the webpack/Vite manifest parsing
+  - micro-frontend publicPath and retry strategy
 
 Static SPA bundle harvester. Framework-agnostic; tuned for webpack + Vite.
   1. Fetch entry HTML, collect script/module references.
@@ -48,7 +48,7 @@ def user_agent(value=None):
     """Explicit value > environment > random sample; explicit empty omits UA."""
     explicit = value is not None
     if value is None:
-        value = os.environ.get("ARTEX_HTTP_USER_AGENT", "")
+        value = os.environ.get("STREETZ_HTTP_USER_AGENT", "")
     value = value.strip(" ")
     if not all(32 <= ord(c) <= 126 for c in value):
         return secrets.choice(USER_AGENTS)
@@ -145,7 +145,7 @@ def extract_routes(js_text):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("base"); ap.add_argument("outdir")
-    ap.add_argument("--user-agent", default=None, help="User-Agent override; default: ARTEX_HTTP_USER_AGENT or random browser sample")
+    ap.add_argument("--user-agent", default=None, help="User-Agent override; default: STREETZ_HTTP_USER_AGENT or random browser sample")
     args = ap.parse_args()
     base, outdir = args.base, args.outdir
     ua = user_agent(args.user_agent)

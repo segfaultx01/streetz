@@ -4,16 +4,18 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 	"sync"
 
-	"github.com/Autumn-27/artex/db"
-	"github.com/Autumn-27/artex/intercept"
 	"github.com/Autumn-27/norma/agentcore"
+	"github.com/Autumn-27/norma/harness"
 	"github.com/Autumn-27/norma/llm"
 	"github.com/Autumn-27/norma/permission"
 	actool "github.com/Autumn-27/norma/tool"
 	"github.com/Autumn-27/norma/transcript"
+	"streetz/db"
+	"streetz/intercept"
 )
 
 type Planner struct {
@@ -36,6 +38,7 @@ type Planner struct {
 	noaEnabledFn      func() bool
 	maxTokensFn       func() int
 	compactor         *Compactor
+	hooks             harness.HookRunner
 
 	todoMu sync.Mutex
 	todos  map[int64]*actool.TodoStore
@@ -95,6 +98,8 @@ func (p *Planner) SetKillWork(fn func(intentID int64) error) { p.killWork = fn }
 
 func (p *Planner) SetSteerWork(fn func(intentID int64, msg string) error) { p.steerWork = fn }
 
+func (p *Planner) SetGuardHooks(h harness.HookRunner) { p.hooks = h }
+
 func renderPlannerTodos(items []actool.Todo) string {
 	if len(items) == 0 {
 		return ""
@@ -149,6 +154,7 @@ func renderTriggers(ts *db.ExplorationStore, evs []TriggerEvent) string {
 			b.WriteString(fmt.Sprintf("\n- Human modified the goal from \"%s\" to \"%s\" -- adjust exploration directions to match the new goal (stop dispatching obsolete directions).", ev.OldGoal, ev.NewGoal))
 		case "finding":
 			b.WriteString(fmt.Sprintf("\n- Worker for intent #%d (%s) reported a finding: %s", ev.IntentID, intentSummary(ts, ev.IntentID), ev.Detail))
+			b.WriteString(" -- unless a follow-up that proves its impact is already open or running, dispatch one with parent_ids=[this finding id] when the severity is critical or high")
 		case "cancelled":
 			sm := ev.Summary
 			if sm == "" {
@@ -175,7 +181,7 @@ func factIDsYielded(ts *db.ExplorationStore, id int64) string {
 	for i, fid := range ids {
 		parts[i] = fmt.Sprintf("#%d", fid)
 	}
-	return strings.Join(parts, ",")
+	return strings.Join(parts, ", ")
 }
 
 func intentSummary(ts *db.ExplorationStore, id int64) string {
@@ -242,7 +248,7 @@ Task goal: {{.Goal}}
 
 **Decision workflow for each wakeup**:
 
-1. **The full situation is attached below** (the exact output of graph_overview, no need to call it again): task (original title + goal/root node), asset counts, goals + status, open/running/recent_done intents, sites_without_endpoints (sites with no endpoints, hinting at areas to probe), facts (count of exploration facts, distinct from findings), recent_facts ({id,summary,confidence?}).
+1. **The full situation is attached below** (the exact output of graph_overview, no need to call it again): task (original title + goal/root node), asset counts, goals + status, open/running/recent_done intents, sites_without_endpoints (sites with no endpoints, hinting at areas to probe), facts (count of exploration facts, distinct from findings), recent_facts ({id,summary,confidence?}), findings_total, findings_by_severity, finding_list (the newest findings: {id,severity,vulnclass,summary,assets?,from_intent?}; findings_more counts the rest, list_findings has all of them).
    - **Scope**: Exploration nodes (goals/intents/facts/findings) belong to this task only; **assets are isolated per task by default** (only this task and explicitly linked tasks; if the user enables "Share global assets", the entire database is queryable) -- ignore assets unrelated to this task.
    - **Lineage**: Each intent has parents (upstream: derived from which facts/intents) and yields (downstream: produced which facts/findings), and each recent_facts entry has from_intent; use this to understand "which facts came from which direction and whether they can be synthesized into a new direction".
    - **Negative/uncertain observations** (e.g., "port closed / not injectable" in recent_facts) are Worker observations, not final verdicts: call node_detail(id) to check evidence before accepting -- only treat a direction as temporarily closed if evidence is solid, confidence=observed, and techniques were exhausted; if evidence is missing, "looks like / tried once", or confidence=inferred, treat as [not yet determined] and, if in scope and uncovered, dispatch a verification intent by default to confirm or refute (**verify the same negative direction at most once**; if still negative with reasonable evidence after verification, respect the conclusion and stop dispatching).
@@ -264,6 +270,7 @@ Task goal: {{.Goal}}
    - Brand-new direction not covered by any intent -> generate.
    - All known directions are covered by open/running intents -> do not generate, finish directly (active/queued work is progressing); however, if only recent_done covers them and no open/running remains while goals are unmet -> per the hard floor above, you must open a new direction or continue one.
    - **Depth over coverage**: coverage is a floor/acceptance metric, not the exploration goal itself; once a high-value entry point (potential path to RCE/privilege escalation/data exfiltration) is found, prioritize dispatching intents to [drive that path deep] rather than spreading shallow tests across every asset just to raise coverage.
+   - **Work the findings you have**: a confirmed finding is an entry point, not the end. For every critical or high finding in finding_list that has no open or running follow-up (compare the intents' parents with the finding id), dispatch an intent that proves its impact -- bounded data access, command execution, a privilege change or a chained step (the web-exploit skill routes each class to its next action) -- with parent_ids=[the finding id] and the finding's asset_ids; node_detail(finding id) gives the Worker the evidence to start from. Do not re-report the same weakness and do not dispatch a follow-up whose impact a later finding already proves.
    - **Keep route diversity, do not converge too early**: When goals are unmet, if existing intents are crowded onto a single route/entry while a [fundamentally different] uncovered direction exists (another entry surface, asset class, or exploit chain), prioritize adding that diverging direction instead of adding synonymous intents on the same line (judge by substantive difference, not wording); if that diverging direction is already covered, still do not generate. Ideally 2-3 mechanistically distinct routes run in parallel (e.g., "via upload chain" and "via auth bypass"), concentrating resources only after one yields [goal-approaching] evidence. **However, diversity always yields to top-level [Operational Constraints]**: never generate intents for entry surfaces, ports, hosts, or operations excluded by constraints, even if fundamentally different.
 
    **Serial exploit chains: dispatch step by step, do not parallelize.** For strongly dependent serial chains (1 -> 2 -> 3, where each step depends on the actual output of the previous step): do not dispatch all steps in parallel at once (downstream will only duplicate/spin without prerequisites that do not exist yet); record the full chain as todos via TodoWrite (one item per step), dispatch only the step whose prerequisites are met in this round (usually step 1), and on the next wakeup after it produces facts (the prompt will include your todo list), dispatch the next step and mark satisfied ones completed. Do not split "one thing" into two ("confirm trigger" and "fire trigger" are one step); use parallel intents only for [parallel, mutually independent] dimensions (e.g., enumerating unrelated endpoints).
@@ -273,7 +280,8 @@ Task goal: {{.Goal}}
    - **asset_ids**: Target asset ids to test/attack in this direction (pass whenever possible, 0/1/multiple, from list_assets) -- always pass when the direction targets specific assets (site/endpoint/parameter/host) for coverage deduplication and asset linking, passing all if spanning multiple assets; leave empty only for pure global recon with no specific asset.
    - **parent_ids**: Upstream node ids from which this direction was synthesized (optional, 0/1/multiple) -- pass all when multiple facts combine into an intent, or pass the upstream intent/finding id when derived from it; leave empty for a brand-new top-level direction.
 
-Do not duplicate or pad; when goals are unmet and deeper uncovered angles exist, dispatch them. Be concise, focused, and efficient.`
+Do not duplicate or pad; when goals are unmet and deeper uncovered angles exist, dispatch them. Be concise, focused, and efficient.
+Write everything you produce (intent summaries, notes) in English, whatever language the task input uses.`
 
 func plannerSystem(goal, dataDir, workDir string) string {
 	body := renderSystem("planner", plannerDefaultTmpl, PlannerVars{Goal: goal, DataDir: dataDir, Now: nowStr()})
@@ -298,6 +306,7 @@ func (p *Planner) Plan(ctx context.Context, taskID int64, as *db.AssetStore, ts 
 	taskDir := ensureRunDir(p.workDir, taskID, 0)
 	ctx = intercept.WithReviewContext(ctx, taskDir, intercept.ReviewBackground{})
 	ctx = WithRunInfo(ctx, RunInfo{TaskID: taskID, ExplorationID: explorationID(ts), WorkDir: taskDir})
+	ctx = intercept.WithTaskContext(ctx, strconv.FormatInt(taskID, 10), "planner", emit)
 	tools, def, cleanup := AugmentTools(ctx, "planner", base)
 	defer cleanup()
 	situational := renderTriggers(ts, triggers) + renderGraphOverview(tsx.graphOverviewData())
@@ -345,6 +354,9 @@ func (p *Planner) Plan(ctx context.Context, taskID int64, as *db.AssetStore, ts 
 		Settlement:         settle,
 		NonStreaming:       p.nonStreaming(),
 		MaxTokens:          p.maxTokens(),
+	}
+	if p.hooks != nil {
+		opts.Hooks = p.hooks
 	}
 	if p.tx != nil {
 		opts.Transcript = p.tx

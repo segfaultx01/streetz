@@ -19,7 +19,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Autumn-27/artex/traffic"
+	"streetz/traffic"
 )
 
 func repeaterTestSend(t *testing.T, s *Server, payload any) (int, repeaterSendResponse, string) {
@@ -78,7 +78,7 @@ func TestRepeaterBlockedIPs(t *testing.T) {
 	}))
 	defer srv.Close()
 	code, _, body := repeaterTestSend(t, &Server{}, map[string]any{"url": srv.URL, "use_recording_proxy": false})
-	if code != http.StatusBadRequest || !strings.Contains(body, "Deny") {
+	if code != http.StatusBadRequest || !strings.Contains(body, "Access to localhost/link-local address denied") {
 		t.Fatalf("loopback status=%d body=%s", code, body)
 	}
 }
@@ -107,7 +107,7 @@ func TestRepeaterRejectsLegacyNumericHostsIncludingProxyPath(t *testing.T) {
 	defer proxy.Close()
 	s := &Server{m: &Manager{globalProxy: proxy.URL}}
 	code, _, body := repeaterTestSend(t, s, map[string]any{"url": "http://2130706433/"})
-	if code != http.StatusBadRequest || !strings.Contains(body, "Deny") {
+	if code != http.StatusBadRequest || !strings.Contains(body, "Access to localhost/link-local address denied") {
 		t.Fatalf("proxied legacy host status=%d body=%s", code, body)
 	}
 }
@@ -305,7 +305,7 @@ func TestRepeaterRejectsCrossHostRedirect(t *testing.T) {
 	}))
 	defer redirect.Close()
 	_, out, _ := repeaterTestSend(t, &Server{}, map[string]any{"url": redirect.URL, "use_recording_proxy": false})
-	if out.Status != 0 || !strings.Contains(out.Error, "Cross-host") {
+	if out.Status != 0 || !strings.Contains(out.Error, "Refused cross-host redirect") {
 		t.Fatalf("redirect response=%+v", out)
 	}
 }
@@ -566,7 +566,7 @@ func TestRepeaterRawURLValidationAndSSRFGuard(t *testing.T) {
 	code, _, body := repeaterTestSend(t, s, map[string]any{
 		"url": "http://127.0.0.1/a\\b?id=1'", "use_recording_proxy": false,
 	})
-	if code != http.StatusBadRequest || !strings.Contains(body, "Deny") {
+	if code != http.StatusBadRequest || !strings.Contains(body, "Access to localhost/link-local address denied") {
 		t.Fatalf("opaque loopback status=%d body=%s", code, body)
 	}
 }

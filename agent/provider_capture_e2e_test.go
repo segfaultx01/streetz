@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Autumn-27/artex/llmrec"
 	"github.com/Autumn-27/norma/llm"
+	"streetz/llmrec"
 )
 
 func TestCapturePropagatesThroughNormaProvider(t *testing.T) {

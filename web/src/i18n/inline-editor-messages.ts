@@ -7,7 +7,7 @@ export const inlineEditorMessages = {
   "inlineEditor.tooLong": "{{field}} must be {{max}} characters or fewer",
   "inlineEditor.saved": "{{field}} saved",
   "inlineEditor.saveFailed": "Could not save {{field}}: {{message}}",
-  "inlineEditor.fieldLabel": ["{{label}}{{field}}", "{{field}} for {{label}}"],
+  "inlineEditor.fieldLabel": "{{field}} for {{label}}",
   "inlineEditor.multilineHelp": "Enter to save, Shift+Enter for a new line, Esc to cancel; leave empty to clear notes",
   "inlineEditor.singleHelp": "Enter or click elsewhere to save, Esc to cancel",
   "inlineEditor.clickLabel": "{{field}} for {{label}}; click to edit",

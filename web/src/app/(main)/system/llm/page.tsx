@@ -310,9 +310,7 @@ function ProfileSheet({
 
   const isNew = !profile;
   const [name, setName] = React.useState("");
-  const [format, setFormat] = React.useState<"anthropic" | "openai" | "openai-responses" | "gemini" | "jev">(
-    "anthropic",
-  );
+  const [format, setFormat] = React.useState<"anthropic" | "openai" | "openai-responses" | "gemini">("anthropic");
   const [model, setModel] = React.useState("");
   const [baseUrl, setBaseUrl] = React.useState("");
   const [proxy, setProxy] = React.useState("");
@@ -342,12 +340,11 @@ function ProfileSheet({
     setFormat(
       profile?.format === "openai" ||
         profile?.format === "openai-responses" ||
-        profile?.format === "gemini" ||
-        profile?.format === "jev"
+        profile?.format === "gemini"
         ? profile.format
         : "anthropic",
     );
-    setModel(profile?.model ?? (profile?.format === "jev" ? "jev-latest" : ""));
+    setModel(profile?.model ?? "");
     setBaseUrl(profile?.base_url ?? "");
     setProxy(profile?.proxy ?? "");
     setRps(String(profile?.rate_per_second ?? 0));
@@ -492,9 +489,8 @@ function ProfileSheet({
               <Select
                 value={format}
                 onValueChange={(v) => {
-                  const next = v as "anthropic" | "openai" | "openai-responses" | "gemini" | "jev";
+                  const next = v as "anthropic" | "openai" | "openai-responses" | "gemini";
                   setFormat(next);
-                  if (next === "jev" && !model.trim()) setModel("jev-latest");
                 }}
               >
                 <SelectTrigger>
@@ -505,7 +501,6 @@ function ProfileSheet({
                   <SelectItem value="openai">OpenAI (Chat Completions)</SelectItem>
                   <SelectItem value="openai-responses">OpenAI (Responses API)</SelectItem>
                   <SelectItem value="gemini">Google Gemini</SelectItem>
-                  <SelectItem value="jev">{ui("screen.1959e996efa50a")}</SelectItem>
                 </SelectContent>
               </Select>
             </div>
@@ -555,12 +550,6 @@ function ProfileSheet({
                 )}
               </Popover>
             </div>
-            {format === "jev" && (
-              <p className="text-muted-foreground text-xs">
-                {ui("screen.2b226df50885ba")}
-                <code className="font-mono">jev-latest</code>.
-              </p>
-            )}
           </div>
 
           <div className="grid gap-2">
@@ -898,7 +887,7 @@ export default function LLMPage() {
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="truncate font-medium text-sm">{p.name}</span>
                           <Badge variant="outline" className="uppercase">
-                            {p.format === "jev" ? "Jev / System One" : p.format}
+                            {p.format}
                           </Badge>
                           <Badge variant="outline" className={cn("ml-auto", h.cls)} title={h.hint}>
                             {h.label}
@@ -943,17 +932,13 @@ export default function LLMPage() {
                         size="sm"
                         variant="outline"
                         className="flex-1"
-                        disabled={p.is_default || p.format === "jev"}
+                        disabled={p.is_default}
                         onClick={(e) => {
                           e.stopPropagation();
                           void activate(p.id, p.name);
                         }}
                       >
-                        {p.is_default
-                          ? ui("screen.8f3c822f08add5")
-                          : p.format === "jev"
-                            ? ui("screen.a50267496fb58e")
-                            : ui("screen.4b670950419567")}
+                        {p.is_default ? ui("screen.8f3c822f08add5") : ui("screen.4b670950419567")}
                       </Button>
                       <Button
                         size="icon"

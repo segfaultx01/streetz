@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Autumn-27/artex/db"
-	"github.com/Autumn-27/artex/mcphttp"
 	"golang.org/x/crypto/bcrypt"
+	"streetz/db"
+	"streetz/mcphttp"
 )
 
 type mcpMemoryStore struct {
@@ -157,7 +157,7 @@ func TestMCPServerAuthentication(t *testing.T) {
 		t.Fatalf("touched=%v, want only the valid token", store.touched)
 	}
 	r := httptest.NewRequest(http.MethodPost, mcpEndpointPath+"?token="+mcpTestReadToken, strings.NewReader(ping))
-	r.AddCookie(&http.Cookie{Name: "artex_token", Value: mcpTestReadToken})
+	r.AddCookie(&http.Cookie{Name: "streetz_token", Value: mcpTestReadToken})
 	w := httptest.NewRecorder()
 	s.Handler().ServeHTTP(w, r)
 	if w.Code != http.StatusUnauthorized {
@@ -175,7 +175,7 @@ func TestMCPServerBypassesBasicAuthGate(t *testing.T) {
 
 	health := httptest.NewRecorder()
 	s.Handler().ServeHTTP(health, httptest.NewRequest(http.MethodGet, "/api/health", nil))
-	if health.Code != http.StatusUnauthorized || health.Header().Get("X-Artex-Auth") != "basic" {
+	if health.Code != http.StatusUnauthorized || health.Header().Get("X-Streetz-Auth") != "basic" {
 		t.Fatalf("gate should still protect /api: status=%d", health.Code)
 	}
 	ping := `{"jsonrpc":"2.0","id":1,"method":"ping"}`
@@ -546,7 +546,7 @@ func TestMCPServerPostgresEndToEnd(t *testing.T) {
 		return out.Token, out.Item.ID
 	}
 	connect := func(token string) (*mcphttp.Client, error) {
-		return mcphttp.New(context.Background(), "artex", srv.URL+mcpEndpointPath, map[string]string{"Authorization": "Bearer " + token}, false)
+		return mcphttp.New(context.Background(), "streetz", srv.URL+mcpEndpointPath, map[string]string{"Authorization": "Bearer " + token}, false)
 	}
 
 	if code := admin(http.MethodPut, "/api/mcp-server/settings", `{"enabled":false}`, nil); code != http.StatusOK {
@@ -604,7 +604,7 @@ func TestMCPServerPostgresEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatalf("spawn child: %v", err)
 	}
-	if _, err := spawn(full, map[string]any{"goal": "third task"}); err == nil || !strings.Contains(err.Error(), "Hourly") {
+	if _, err := spawn(full, map[string]any{"goal": "third task"}); err == nil || !strings.Contains(err.Error(), "hourly limit") {
 		t.Fatalf("hourly quota not enforced: %v", err)
 	}
 	if _, err := spawn(full, map[string]any{"goal": "x", "company_ids": []int64{999999999}}); err == nil {
@@ -676,7 +676,7 @@ func TestMCPServerPostgresEndToEnd(t *testing.T) {
 		}
 	}
 	for _, name := range []string{"get_task", "pause_task", "list_task_findings"} {
-		if _, err := mcpCallTool(t, scoped, name, map[string]any{"task_id": child.TaskID}, nil); err == nil || !strings.Contains(err.Error(), "Does not exist") {
+		if _, err := mcpCallTool(t, scoped, name, map[string]any{"task_id": child.TaskID}, nil); err == nil || !strings.Contains(err.Error(), "does not exist") {
 			t.Errorf("%s on hidden task: %v", name, err)
 		}
 	}
@@ -699,7 +699,7 @@ func TestMCPServerPostgresEndToEnd(t *testing.T) {
 	if _, err := spawn(scoped, map[string]any{"goal": "Test https://" + inScope, "company_ids": []int64{allowedID}}); err != nil {
 		t.Fatalf("restricted spawn in scope: %v", err)
 	}
-	if _, err := spawn(scoped, map[string]any{"goal": "Test https://" + inScope, "company_ids": []int64{allowedID}}); err == nil || !strings.Contains(err.Error(), "Not finished yet") {
+	if _, err := spawn(scoped, map[string]any{"goal": "Test https://" + inScope, "company_ids": []int64{allowedID}}); err == nil || !strings.Contains(err.Error(), "unfinished tasks") {
 		t.Fatalf("active-task quota not enforced: %v", err)
 	}
 

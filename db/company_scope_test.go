@@ -55,13 +55,15 @@ func TestParseAutoScopeLine(t *testing.T) {
 		{name: "ipv4", input: "203.0.113.10", kind: "ip", normalized: "203.0.113.10/32"},
 		{name: "ipv6", input: "2001:db8::10", kind: "ip", normalized: "2001:db8::10/128"},
 		{name: "cidr", input: "198.51.100.0/24", kind: "cidr", normalized: "198.51.100.0/24"},
-		{name: "icp latin", input: "Beijing ICP Filing 123", kind: "icp", normalized: "beijing-icp-filing-123"},
-		{name: "icp chinese", input: "Shanghai Web Filing 9988", kind: "icp", normalized: "shanghai-web-filing-9988"},
+		{name: "icp latin", input: "京 ICP备 123号", kind: "icp", normalized: "京icp备123号"},
+		{name: "icp chinese", input: "沪网备案 9988", kind: "icp", normalized: "沪网备案9988"},
+		{name: "icp english", input: "Beijing ICP Filing 123", kind: "icp", normalized: "beijingicpfiling123"},
+		{name: "icp english web filing", input: "Shanghai Web Filing 9988", kind: "icp", normalized: "shanghaiwebfiling9988"},
 		{name: "icp domain", input: "icp.example.com", kind: "domain", normalized: "icp.example.com"},
 		{name: "icp url query", input: "https://example.com/path?icp=1", kind: "domain", normalized: "example.com"},
-		{name: "icp with domain text", input: "ICP Filing www.example.com", kind: "keyword", normalized: "ICP Filing www.example.com"},
-		{name: "icp with version text", input: "Example Company ICP v1.0", kind: "keyword", normalized: "Example Company icp v1.0"},
-		{name: "icp fullwidth dot", input: "ICP Filing example.com", kind: "keyword", normalized: "ICP Filing example.com"},
+		{name: "icp with domain text", input: "备案 www.example.com", kind: "keyword", normalized: "备案 www.example.com"},
+		{name: "icp with version text", input: "某公司 ICP v1.0", kind: "keyword", normalized: "某公司 icp v1.0"},
+		{name: "icp fullwidth dot", input: "备案 例．com", kind: "keyword", normalized: "备案 例．com"},
 		{name: "keyword", input: "  ACME   Security  ", kind: "keyword", normalized: "acme security"},
 		{name: "colon keyword", input: "ACME: Cloud: Security", kind: "keyword", normalized: "acme: cloud: security"},
 		{name: "empty", input: "  ", wantErr: true},
@@ -201,11 +203,11 @@ func TestExplicitCompanyAttributionSurvivesScopeRebuild(t *testing.T) {
 }
 
 func TestParseStructuredCompanyScope(t *testing.T) {
-	icp, err := ParseScopeInput(ScopeInput{Kind: "ICP", Value: " Beijing ICP Filing 123-1\t"})
+	icp, err := ParseScopeInput(ScopeInput{Kind: "ICP", Value: " 京ICP 备 123号-1\t"})
 	if err != nil {
 		t.Fatalf("parse ICP: %v", err)
 	}
-	if icp.Kind != "icp" || icp.Value != "beijing-icp-filing-123-1" {
+	if icp.Kind != "icp" || icp.Value != "京icp备123号-1" {
 		t.Fatalf("unexpected normalized ICP: %+v", icp)
 	}
 	keyword, err := ParseScopeInput(ScopeInput{Kind: "keyword", Value: "  ACME   Security  "})
@@ -247,7 +249,7 @@ func TestCompanyICPAttribution(t *testing.T) {
 	})
 
 	added, _, invalid, errs := cs.AddScopeInputs(companyID, []ScopeInput{
-		{Kind: "icp", Value: "Beijing ICP Filing 998877"},
+		{Kind: "icp", Value: "京 ICP备 998877号"},
 		{Kind: "keyword", Value: "ICP Scope"},
 	}, "unit test")
 	if added != 2 || invalid != 0 || len(errs) != 0 {
@@ -255,7 +257,7 @@ func TestCompanyICPAttribution(t *testing.T) {
 	}
 
 	rootID, err := as.UpsertRootDomain(UpsertRootDomainReq{
-		Domain: fmt.Sprintf("icp-scope-%d.example", suffix), ICP: "beijing-icp-filing-998877", TaskID: suffix,
+		Domain: fmt.Sprintf("icp-scope-%d.example", suffix), ICP: "京icp备998877号", TaskID: suffix,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -267,7 +269,7 @@ func TestCompanyICPAttribution(t *testing.T) {
 		t.Fatal(err)
 	}
 	icpAppID, err := as.UpsertApp(UpsertAppReq{
-		Name: fmt.Sprintf("ICP Matched App %d", suffix), ICP: " Beijing ICP Filing 998877 ", TaskID: suffix,
+		Name: fmt.Sprintf("ICP Matched App %d", suffix), ICP: " 京 ICP备 998877号 ", TaskID: suffix,
 	})
 	if err != nil {
 		t.Fatal(err)

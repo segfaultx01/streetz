@@ -4,8 +4,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Autumn-27/artex/agent"
-	"github.com/Autumn-27/artex/db"
+	"streetz/agent"
+	"streetz/db"
 )
 
 func TestResolveRetryUnconfigured(t *testing.T) {

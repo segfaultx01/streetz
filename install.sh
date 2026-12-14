@@ -36,7 +36,7 @@ install_docker() {
   docker compose pull
   docker compose up -d
   ok "Started. Open http://127.0.0.1:8787"
-  info "Logs: docker compose logs -f artex"
+  info "Logs: docker compose logs -f streetz"
 }
 
 install_local() {
@@ -48,16 +48,16 @@ install_local() {
       ensure_docker
       local pw
       pw="$(ask 'Postgres password (Enter for a random one)' "$(rand)")"
-      docker run -d --name artex-pg -p 127.0.0.1:5432:5432 \
-        -e POSTGRES_USER=artex -e POSTGRES_PASSWORD="$pw" -e POSTGRES_DB=artex \
-        -v artex-pg:/var/lib/postgresql/data postgres:16-alpine
-      DB_HOST=127.0.0.1 DB_PORT=5432 DB_USER=artex DB_PASS="$pw" DB_NAME=artex DB_SSL=disable ;;
+      docker run -d --name streetz-pg -p 127.0.0.1:5432:5432 \
+        -e POSTGRES_USER=streetz -e POSTGRES_PASSWORD="$pw" -e POSTGRES_DB=streetz \
+        -v streetz-pg:/var/lib/postgresql/data postgres:16-alpine
+      DB_HOST=127.0.0.1 DB_PORT=5432 DB_USER=streetz DB_PASS="$pw" DB_NAME=streetz DB_SSL=disable ;;
     *)
       DB_HOST="$(ask 'Database host' 127.0.0.1)"
       DB_PORT="$(ask 'Port' 5432)"
-      DB_USER="$(ask 'User' artex)"
+      DB_USER="$(ask 'User' streetz)"
       DB_PASS="$(ask 'Password' '')"
-      DB_NAME="$(ask 'Database name' artex)"
+      DB_NAME="$(ask 'Database name' streetz)"
       DB_SSL="$(ask 'sslmode (disable/require)' disable)" ;;
   esac
 
@@ -83,19 +83,19 @@ JSON
     ( cd web && npm ci && npm run build:static )
     rm -rf server/webui/dist && cp -r web/out server/webui/dist
     info "Compiling the binary with the embedded frontend..."
-    CGO_ENABLED=0 go build -tags embedui -trimpath -o artex ./cmd/artex
+    CGO_ENABLED=0 go build -tags embedui -trimpath -o streetz ./cmd/streetz
   else
     warn "npm not found: building the backend without the embedded frontend (run 'npm run dev' in web/ for the UI)"
-    CGO_ENABLED=0 go build -o artex ./cmd/artex
+    CGO_ENABLED=0 go build -o streetz ./cmd/streetz
   fi
-  ok "Built ./artex"
+  ok "Built ./streetz"
 
   info "Starting (Ctrl-C to stop)..."
-  ./artex
+  ./streetz
 }
 
 echo "=============================="
-echo "  ARTEX install"
+echo "  Streetz install"
 echo "  1) Docker (everything)"
 echo "  2) Local build (Go)"
 echo "=============================="

@@ -42,6 +42,7 @@ func TestDirectClientIgnoresEnvironmentProxy(t *testing.T) {
 }
 
 func TestUpdateRequestsUseProxy(t *testing.T) {
+	t.Setenv(UpdateRepoEnv, "acme/streetz-build")
 	var hosts []string
 	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodConnect {
@@ -59,8 +60,8 @@ func TestUpdateRequestsUseProxy(t *testing.T) {
 	if _, err := FetchLatest(t.Context(), c); err == nil {
 		t.Fatal("expected proxy error")
 	}
-	for _, name := range []string{"SHA256SUMS", "artex-0.3.21-linux-arm64.zip"} {
-		if _, err := get(t.Context(), c, "https://github.com/"+Repo+"/releases/download/v0.3.21/"+name); err == nil {
+	for _, name := range []string{"SHA256SUMS", "streetz-0.3.21-linux-arm64.zip"} {
+		if _, err := get(t.Context(), c, "https://github.com/owner/repo/releases/download/v0.3.21/"+name); err == nil {
 			t.Fatal("expected proxy error")
 		}
 	}

@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/Autumn-27/artex/db"
+	"streetz/db"
 )
 
 func TestFindingStatsFiltersHTTP(t *testing.T) {

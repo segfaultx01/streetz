@@ -64,7 +64,7 @@ export const scheduleMessages = {
   "schedule.weeklyDays": "Weekly · {{days}}",
   "schedule.noWeekdays": "No weekdays selected",
   "schedule.continuous": "Runs continuously",
-  "schedule.endClock": ["{{time}}{{nextDay}}", "{{time}}{{nextDay}}"],
+  "schedule.endClock": "{{time}}{{nextDay}}",
   "schedule.nextDay": " (next day)",
   "schedule.windowRange": "{{start}} to {{end}}",
   "schedule.continuousFrom": "Runs continuously from {{start}}",

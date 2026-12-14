@@ -140,8 +140,8 @@ func ParseAutoScopeLine(line string) (ParsedScope, error) {
 		return ParseScopeLine(raw)
 	}
 	lower := strings.ToLower(raw)
-	if !strings.ContainsAny(raw, "...") &&
-		(strings.Contains(lower, "icp") || strings.Contains(raw, "ICP filing")) {
+	if !strings.ContainsAny(raw, ".．。") &&
+		(strings.Contains(lower, "icp") || strings.Contains(raw, "备案") || strings.Contains(lower, "web filing")) {
 		return ParseScopeInput(ScopeInput{Kind: "icp", Value: raw})
 	}
 	return ParseScopeInput(ScopeInput{Kind: "keyword", Value: raw})

@@ -3,8 +3,8 @@ package server
 import (
 	"time"
 
-	"github.com/Autumn-27/artex/agent"
-	"github.com/Autumn-27/artex/db"
+	"streetz/agent"
+	"streetz/db"
 )
 
 func (s *Server) retryPolicy() db.LLMRetryPolicy {

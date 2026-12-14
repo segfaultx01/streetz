@@ -3,7 +3,7 @@ package server
 import (
 	"net/http"
 
-	"github.com/Autumn-27/artex/db"
+	"streetz/db"
 )
 
 func (s *Server) pgListTriggers(w http.ResponseWriter, r *http.Request) {

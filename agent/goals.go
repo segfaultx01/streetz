@@ -6,12 +6,12 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/Autumn-27/artex/db"
 	"github.com/Autumn-27/norma/agentcore"
 	"github.com/Autumn-27/norma/llm"
 	acperm "github.com/Autumn-27/norma/permission"
 	actool "github.com/Autumn-27/norma/tool"
 	"github.com/Autumn-27/norma/transcript"
+	"streetz/db"
 )
 
 const goalsDefaultTmpl = `You are a penetration-testing goal decomposer. Your responsibility is to identify the **final outcomes to achieve** from user input, not to plan attack steps.
@@ -41,7 +41,8 @@ After registering constraints (if any), proceed to goal decomposition below.
 - Annotate vulnclass when it maps to a clear vulnerability class; leave empty for reconnaissance/business-logic goals
 - Never fabricate goals not mentioned by the user
 
-Call set_goals to submit the result.`
+Call set_goals to submit the result.
+Write every goal and constraint text in English, whatever language the task input uses.`
 
 const goalsScopeTail = `
 

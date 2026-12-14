@@ -3110,15 +3110,15 @@ const promptVars: PromptVar[] = [
 ];
 
 const promptVersions: PromptVersion[] = [
-  { version: 3, ts: T("2026-07-25T10:00:00Z"), note: "Strengthen access-control probing guidance", template_text: "You are the Planner of ARTEX..." },
-  { version: 2, ts: T("2026-07-20T10:00:00Z"), note: "Initial version fine-tuning", template_text: "You are the Planner of ARTEX (v2)..." },
+  { version: 3, ts: T("2026-07-25T10:00:00Z"), note: "Strengthen access-control probing guidance", template_text: "You are the Planner of Streetz..." },
+  { version: 2, ts: T("2026-07-20T10:00:00Z"), note: "Initial version fine-tuning", template_text: "You are the Planner of Streetz (v2)..." },
 ];
 
 export function agentDetail(key: string): AgentDetail {
   const a = agents.find((x) => x.key === key) ?? agents[1];
   return {
     agent: a,
-    prompt: `You are ARTEX's "${a.name}".\\nGoal: {{.Goal}}\\nAsset Summary: {{.AssetSummary}}\\nRoute Hint: {{.RouteHint}}\\nProceed with exploration based on the information above and write results back to the graph using tools.`,
+    prompt: `You are Streetz's "${a.name}".\\nGoal: {{.Goal}}\\nAsset Summary: {{.AssetSummary}}\\nRoute Hint: {{.RouteHint}}\\nProceed with exploration based on the information above and write results back to the graph using tools.`,
     variables: promptVars,
     versions: promptVersions,
     visibility: { mcp: [1, 2], skill: ["api-recon", "playwright-cli"] },

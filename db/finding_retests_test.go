@@ -35,7 +35,7 @@ func TestRetestAtomicDeduplicationAndHistory(t *testing.T) {
 	ids := make([]int64, 0, 8)
 	for range 8 {
 		wg.Go(func() {
-			r, c, created, err := d.CreateFindingRetest(t.Context(), fid, "  Fix version v2  ")
+			r, c, created, err := d.CreateFindingRetest(t.Context(), fid, "  Fix version v2  ", RetestModeRetest)
 			if err != nil {
 				t.Error(err)
 				return
@@ -82,34 +82,37 @@ func TestRetestAtomicDeduplicationAndHistory(t *testing.T) {
 	if err != nil || strings.Contains(string(full.Snapshot), "changed evidence") {
 		t.Fatal("snapshot changed", err)
 	}
-	if err = d.RecordFindingRetestResult(ctx, *r.ConversationID, "fixed", "summary", "proof"); !errors.Is(err, ErrRetestNotRunning) {
+	if err = d.RecordFindingRetestResult(ctx, *r.ConversationID, RetestResult{Verdict: "fixed", Summary: "summary", Evidence: "proof", Baseline: "control"}); !errors.Is(err, ErrRetestNotRunning) {
 		t.Fatal("pending accepted result", err)
 	}
 	if ok, err := d.StartFindingRetest(ctx, r.ID); err != nil || !ok {
 		t.Fatalf("start=%t %v", ok, err)
 	}
-	if err := d.RecordFindingRetestResult(ctx, 0, "fixed", "summary", "proof"); !errors.Is(err, ErrRetestNotRunning) {
+	if err := d.RecordFindingRetestResult(ctx, 0, RetestResult{Verdict: "fixed", Summary: "summary", Evidence: "proof", Baseline: "control"}); !errors.Is(err, ErrRetestNotRunning) {
 		t.Fatal("unscoped write accepted", err)
 	}
 	for range 2 {
-		if err := d.RecordFindingRetestResult(ctx, *r.ConversationID, "fixed", "Fix verified", "Baseline control works; original trigger condition no longer reproduces"); err != nil {
+		if err := d.RecordFindingRetestResult(ctx, *r.ConversationID, RetestResult{Verdict: "fixed", Summary: "Fix verified", Evidence: "Baseline control works; original trigger condition no longer reproduces", Baseline: "control works", Impact: "read 2 records"}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := d.RecordFindingRetestResult(ctx, *r.ConversationID, "reproduced", "different", "proof"); !errors.Is(err, ErrRetestNotRunning) {
+	if err := d.RecordFindingRetestResult(ctx, *r.ConversationID, RetestResult{Verdict: "inconclusive", Summary: "different", Evidence: "proof"}); !errors.Is(err, ErrRetestNotRunning) {
 		t.Fatal("overwrote staged result", err)
+	}
+	if err := d.RecordFindingRetestResult(ctx, *r.ConversationID, RetestResult{Verdict: "reproduced", Summary: "different", Evidence: "proof", Impact: "PII: 3 fields", Baseline: "401 without token", ScriptPath: "/tmp/repro.py", Command: "python3 repro.py"}); !errors.Is(err, ErrRetestNotRunning) {
+		t.Fatal("overwrote staged result with script", err)
 	}
 	if err := d.FinishFindingRetest(r.ID, "completed", ""); err != nil {
 		t.Fatal(err)
 	}
-	if err := d.RecordFindingRetestResult(ctx, *r.ConversationID, "fixed", "summary", "proof"); !errors.Is(err, ErrRetestNotRunning) {
+	if err := d.RecordFindingRetestResult(ctx, *r.ConversationID, RetestResult{Verdict: "fixed", Summary: "summary", Evidence: "proof", Baseline: "control"}); !errors.Is(err, ErrRetestNotRunning) {
 		t.Fatal("overwrote sealed result", err)
 	}
 	f, _ := d.GetFinding(fid)
 	if f.Status != FindingFixed || f.Evidence != "changed evidence" || f.Report != "" {
 		t.Fatal("fixed retest did not update only triage", f)
 	}
-	next, _, created, err := d.CreateFindingRetest(ctx, fid, "second")
+	next, _, created, err := d.CreateFindingRetest(ctx, fid, "second", RetestModeRetest)
 	if err != nil || !created || next.ID == r.ID {
 		t.Fatalf("new history=%+v created=%t err=%v", next, created, err)
 	}
@@ -124,7 +127,7 @@ func TestRetestAtomicDeduplicationAndHistory(t *testing.T) {
 
 func TestRetestDeletionAndRestart(t *testing.T) {
 	d, fid := retestDB(t)
-	r, c, _, err := d.CreateFindingRetest(t.Context(), fid, "delete")
+	r, c, _, err := d.CreateFindingRetest(t.Context(), fid, "delete", RetestModeRetest)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -135,7 +138,7 @@ func TestRetestDeletionAndRestart(t *testing.T) {
 	if len(rows) != 1 || rows[0].ConversationID != nil || rows[0].Status != "stopped" {
 		t.Fatal(rows)
 	}
-	next, c2, created, err := d.CreateFindingRetest(t.Context(), fid, "restart")
+	next, c2, created, err := d.CreateFindingRetest(t.Context(), fid, "restart", RetestModeRetest)
 	if err != nil || !created {
 		t.Fatal("deleted session blocks retry", err)
 	}
@@ -167,15 +170,23 @@ func TestRetestValidationAndRollback(t *testing.T) {
 	d, fid := retestDB(t)
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, _, _, err := d.CreateFindingRetest(ctx, fid, ""); err == nil {
+	if _, _, _, err := d.CreateFindingRetest(ctx, fid, "", RetestModeRetest); err == nil {
 		t.Fatal("cancelled creation succeeded")
 	}
-	for _, args := range [][3]string{{"unknown", "summary", "proof"}, {"fixed", " ", "proof"}, {"fixed", "summary", ""}, {"fixed", strings.Repeat("x", 16001), "proof"}} {
-		if err := d.RecordFindingRetestResult(t.Context(), 0, args[0], args[1], args[2]); err == nil {
+	for _, args := range [][5]string{
+		{"unknown", "summary", "proof", "", ""},
+		{"fixed", " ", "proof", "", "control"},
+		{"fixed", "summary", "", "", "control"},
+		{"fixed", strings.Repeat("x", 16001), "proof", "", "control"},
+		{"reproduced", "summary", "proof", "", "control"},
+		{"reproduced", "summary", "proof", "impact", ""},
+		{"fixed", "summary", "proof", strings.Repeat("x", 8001), "control"},
+	} {
+		if err := d.RecordFindingRetestResult(t.Context(), 0, RetestResult{Verdict: args[0], Summary: args[1], Evidence: args[2], Impact: args[3], Baseline: args[4]}); err == nil {
 			t.Fatal("bad result accepted", args[0])
 		}
 	}
-	r, c, _, err := d.CreateFindingRetest(t.Context(), fid, "snapshot")
+	r, c, _, err := d.CreateFindingRetest(t.Context(), fid, "snapshot", RetestModeRetest)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -203,7 +214,7 @@ func TestRetestFixedTriageOnlyAfterSuccessfulCompletion(t *testing.T) {
 			if _, err := d.SetFindingStatus(fid, FindingInProgress); err != nil {
 				t.Fatal(err)
 			}
-			r, c, _, err := d.CreateFindingRetest(t.Context(), fid, "check triage")
+			r, c, _, err := d.CreateFindingRetest(t.Context(), fid, "check triage", RetestModeRetest)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -211,7 +222,11 @@ func TestRetestFixedTriageOnlyAfterSuccessfulCompletion(t *testing.T) {
 				t.Fatal(err)
 			}
 			if tc.verdict != "" {
-				if err := d.RecordFindingRetestResult(t.Context(), c.ID, tc.verdict, "summary", "proof"); err != nil {
+				res := RetestResult{Verdict: tc.verdict, Summary: "summary", Evidence: "proof", Baseline: "control"}
+				if tc.verdict == "reproduced" {
+					res.ScriptPath, res.Command, res.Impact = "/tmp/repro.py", "python3 repro.py", "PII: 2 fields"
+				}
+				if err := d.RecordFindingRetestResult(t.Context(), c.ID, res); err != nil {
 					t.Fatal(err)
 				}
 			}

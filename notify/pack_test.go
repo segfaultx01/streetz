@@ -70,7 +70,7 @@ func TestTelegramPackingUsesRuneBudget(t *testing.T) {
 	if kept <= 0 || kept >= len(m.Items) {
 		t.Fatalf("Should fit only a subset, got %d", kept)
 	}
-	if !strings.Contains(text, "continue in the next") {
+	if !strings.Contains(text, "continue in next message") {
 		t.Fatalf("Should indicate remaining items not included:\n%.300s", text)
 	}
 }

@@ -39,7 +39,7 @@ func TestTaskCategoryBatchRoute(t *testing.T) {
 	}
 
 	if rec := post(`{"task_ids":[],"category_id":null}`); rec.Code != http.StatusBadRequest ||
-		!strings.Contains(rec.Body.String(), "task_ids count must be") {
+		!strings.Contains(rec.Body.String(), "Select between 1 and ") {
 		t.Fatalf("empty task_ids: status=%d body=%s", rec.Code, rec.Body.String())
 	}
 

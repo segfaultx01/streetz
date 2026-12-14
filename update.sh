@@ -28,20 +28,20 @@ update_docker() {
   local tag
   tag="$(ask 'Image tag (Enter to keep the value from .env)' '')"
   if [ -n "$tag" ]; then
-    if grep -q '^ARTEX_TAG=' .env; then
-      sed -i.bak "s|^ARTEX_TAG=.*|ARTEX_TAG=${tag}|" .env && rm -f .env.bak
+    if grep -q '^STREETZ_TAG=' .env; then
+      sed -i.bak "s|^STREETZ_TAG=.*|STREETZ_TAG=${tag}|" .env && rm -f .env.bak
     else
-      printf '\nARTEX_TAG=%s\n' "$tag" >> .env
+      printf '\nSTREETZ_TAG=%s\n' "$tag" >> .env
     fi
-    ok "ARTEX_TAG set to ${tag}"
+    ok "STREETZ_TAG set to ${tag}"
   fi
 
-  info "Pulling the new image (artex only)..."
-  docker compose pull artex
+  info "Pulling the new image (streetz only)..."
+  docker compose pull streetz
   info "Recreating the container (the schema is migrated on startup)..."
-  docker compose up -d artex
+  docker compose up -d streetz
   ok "Updated. Open http://127.0.0.1:8787"
-  info "Logs: docker compose logs -f artex"
+  info "Logs: docker compose logs -f streetz"
   info "Remove old images (optional): docker image prune -f"
 }
 
@@ -55,17 +55,17 @@ update_local() {
     ( cd web && npm ci && npm run build:static )
     rm -rf server/webui/dist && cp -r web/out server/webui/dist
     info "Recompiling the binary with the embedded frontend..."
-    CGO_ENABLED=0 go build -tags embedui -trimpath -o artex ./cmd/artex
+    CGO_ENABLED=0 go build -tags embedui -trimpath -o streetz ./cmd/streetz
   else
     warn "npm not found: building the backend without the embedded frontend (run 'npm run dev' in web/ for the UI)"
-    CGO_ENABLED=0 go build -o artex ./cmd/artex
+    CGO_ENABLED=0 go build -o streetz ./cmd/streetz
   fi
-  ok "Built ./artex"
-  warn "Restart the running artex process to apply the update (the schema is migrated on startup)."
+  ok "Built ./streetz"
+  warn "Restart the running streetz process to apply the update (the schema is migrated on startup)."
 }
 
 echo "=============================="
-echo "  ARTEX update"
+echo "  Streetz update"
 echo "  1) Docker (pull the new image and recreate)"
 echo "  2) Local build (recompile with Go)"
 echo "=============================="

@@ -11,7 +11,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Autumn-27/artex/db"
+	"streetz/db"
 )
 
 type ctxKey int
@@ -262,7 +262,6 @@ const (
 	settingJudgeAskTimeoutSecs   = "llm_judge_ask_timeout_seconds"
 	settingJudgeAskTimeoutAction = "llm_judge_ask_timeout_action"
 	settingJudgeIncompleteScript = "llm_judge_incomplete_script_action"
-	settingJudgeConfidence       = "llm_judge_confidence_threshold"
 )
 
 const (
@@ -271,22 +270,20 @@ const (
 	defaultJudgeFailAction        = "ask"
 	defaultJudgeAskTimeoutSecs    = 300
 	defaultJudgeAskTimeoutAction  = "deny"
-	defaultJudgeConfidence        = 0.55
 	DefaultIncompleteScriptAction = "model"
 )
 
 type JudgeConfig struct {
-	Enabled                bool    `json:"enabled"`
-	ProfileID              int64   `json:"profile_id"`
-	Prompt                 string  `json:"prompt"`
-	TimeoutSeconds         int     `json:"timeout_seconds"`
-	RetryCount             int     `json:"retry_count"`
-	RetryIntervalMS        int     `json:"retry_interval_ms"`
-	FailAction             string  `json:"fail_action"`
-	AskTimeoutSeconds      int     `json:"ask_timeout_seconds"`
-	AskTimeoutAction       string  `json:"ask_timeout_action"`
-	IncompleteScriptAction string  `json:"incomplete_script_action"`
-	ConfidenceThreshold    float64 `json:"confidence_threshold"`
+	Enabled                bool   `json:"enabled"`
+	ProfileID              int64  `json:"profile_id"`
+	Prompt                 string `json:"prompt"`
+	TimeoutSeconds         int    `json:"timeout_seconds"`
+	RetryCount             int    `json:"retry_count"`
+	RetryIntervalMS        int    `json:"retry_interval_ms"`
+	FailAction             string `json:"fail_action"`
+	AskTimeoutSeconds      int    `json:"ask_timeout_seconds"`
+	AskTimeoutAction       string `json:"ask_timeout_action"`
+	IncompleteScriptAction string `json:"incomplete_script_action"`
 }
 
 func (i *Interceptor) judgeConfig() JudgeConfig {
@@ -300,7 +297,6 @@ func (i *Interceptor) judgeConfig() JudgeConfig {
 		AskTimeoutSeconds:      i.getSettingInt(settingJudgeAskTimeoutSecs, defaultJudgeAskTimeoutSecs),
 		AskTimeoutAction:       i.getSettingChoice(settingJudgeAskTimeoutAction, defaultJudgeAskTimeoutAction, "allow", "deny"),
 		IncompleteScriptAction: i.getSettingChoice(settingJudgeIncompleteScript, DefaultIncompleteScriptAction, "ask", "model"),
-		ConfidenceThreshold:    i.getSettingFloat(settingJudgeConfidence, defaultJudgeConfidence),
 	}
 	if v, ok, _ := i.db.GetSetting(settingJudgePrompt); ok && strings.TrimSpace(v) != "" {
 		c.Prompt = v
@@ -313,22 +309,7 @@ func (i *Interceptor) judgeConfig() JudgeConfig {
 	if c.AskTimeoutSeconds <= 0 {
 		c.AskTimeoutSeconds = defaultJudgeAskTimeoutSecs
 	}
-	if c.ConfidenceThreshold < 0 || c.ConfidenceThreshold > 1 {
-		c.ConfidenceThreshold = defaultJudgeConfidence
-	}
 	return c
-}
-
-func (i *Interceptor) getSettingFloat(key string, def float64) float64 {
-	v, ok, err := i.db.GetSetting(key)
-	if err != nil || !ok {
-		return def
-	}
-	n, err := strconv.ParseFloat(strings.TrimSpace(v), 64)
-	if err != nil {
-		return def
-	}
-	return n
 }
 
 func (i *Interceptor) getSettingInt(key string, def int) int {
@@ -363,9 +344,6 @@ func (i *Interceptor) SetJudgeConfig(c JudgeConfig) error {
 	if err := c.ValidateRetry(); err != nil {
 		return err
 	}
-	if c.ConfidenceThreshold < 0 || c.ConfidenceThreshold > 1 {
-		return fmt.Errorf("confidence_threshold must be between 0 and 1")
-	}
 	if err := i.db.SetBool(settingJudgeEnabled, c.Enabled); err != nil {
 		return err
 	}
@@ -398,9 +376,6 @@ func (i *Interceptor) SetJudgeConfig(c JudgeConfig) error {
 		return err
 	}
 	if err := i.db.SetSetting(settingJudgeIncompleteScript, c.IncompleteScriptAction); err != nil {
-		return err
-	}
-	if err := i.db.SetSetting(settingJudgeConfidence, strconv.FormatFloat(c.ConfidenceThreshold, 'f', 4, 64)); err != nil {
 		return err
 	}
 	return nil

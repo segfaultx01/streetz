@@ -4,13 +4,14 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/Autumn-27/artex/db"
-	"github.com/Autumn-27/artex/intercept"
 	"github.com/Autumn-27/norma/agentcore"
+	"github.com/Autumn-27/norma/harness"
 	"github.com/Autumn-27/norma/llm"
 	"github.com/Autumn-27/norma/permission"
 	actool "github.com/Autumn-27/norma/tool"
 	"github.com/Autumn-27/norma/transcript"
+	"streetz/db"
+	"streetz/intercept"
 )
 
 type MainAgent struct {
@@ -30,6 +31,7 @@ type MainAgent struct {
 	nonStreamingFn  func() bool
 	noaEnabledFn    func() bool
 	maxTokensFn     func() int
+	hooks           harness.HookRunner
 }
 
 func (m *MainAgent) SetNoaEnabled(fn func() bool) { m.noaEnabledFn = fn }
@@ -66,6 +68,8 @@ func (m *MainAgent) SetProxyProvider(fn func() string) { m.proxyAddrFn = fn }
 func (m *MainAgent) SetWebSearch(o WebSearchOpts) { m.webSearch = o }
 
 func (m *MainAgent) SetSteerWork(fn func(intentID int64, msg string) error) { m.steerWork = fn }
+
+func (m *MainAgent) SetGuardHooks(h harness.HookRunner) { m.hooks = h }
 
 const mainAgentDefaultTmpl = `You are the "Main Agent" of an authorized penetration-testing system, serving as the interface for human operators. You do not explore directly or autonomously generate continuous intents (that is the Planner's job). Your responsibilities:
 
@@ -106,6 +110,7 @@ func (m *MainAgent) Chat(ctx context.Context, taskID int64, mainSeg int, as *db.
 	mainDir := ensureRunDir(m.workDir, taskID, 0)
 	ctx = intercept.WithReviewWorkingDirectory(ctx, mainDir)
 	ctx = WithRunInfo(ctx, RunInfo{TaskID: taskID, ExplorationID: explorationID(ts), WorkDir: mainDir})
+	ctx = intercept.WithTaskContext(ctx, fmt.Sprint(taskID), "mainagent", emit)
 	tools, def, cleanup := AugmentTools(ctx, "mainagent", base)
 	defer cleanup()
 	system, boundary := deferredSystem(mainAgentSystem(goal, m.workDir, mainDir), def)
@@ -138,6 +143,9 @@ func (m *MainAgent) Chat(ctx context.Context, taskID int64, mainSeg int, as *db.
 		Settlement:         wrapupSettlement("mainagent", nil),
 		NonStreaming:       m.nonStreaming(),
 		MaxTokens:          m.maxTokens(),
+	}
+	if m.hooks != nil {
+		opts.Hooks = m.hooks
 	}
 	if m.tx != nil {
 		opts.Transcript = m.tx

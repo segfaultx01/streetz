@@ -22,12 +22,11 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/Autumn-27/artex/agent"
-	"github.com/Autumn-27/artex/db"
-	"github.com/Autumn-27/artex/intercept/jev"
-	"github.com/Autumn-27/artex/llmhttp"
 	"github.com/Autumn-27/norma/llm"
 	"github.com/Autumn-27/norma/skill"
+	"streetz/agent"
+	"streetz/db"
+	"streetz/llmhttp"
 )
 
 func validSkillName(name string) bool {
@@ -350,10 +349,6 @@ func (s *Server) pgSaveAgentConfig(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if err := pg.SetAgentLLMProfile(a.Key, id); err != nil {
-			if errors.Is(err, db.ErrJevProfileJudgeOnly) {
-				writeErr(w, 400, err.Error())
-				return
-			}
 			writeErr(w, 500, err.Error())
 			return
 		}
@@ -447,9 +442,6 @@ func (s *Server) pgGetAgent(w http.ResponseWriter, r *http.Request) {
 	profs, _ := pg.ListProfiles()
 	llmProfiles := make([]map[string]any, 0, len(profs))
 	for _, p := range profs {
-		if p.Format == "jev" {
-			continue
-		}
 		llmProfiles = append(llmProfiles, map[string]any{
 			"id": p.ID, "name": p.Name, "model": p.Model, "is_default": p.IsDefault,
 		})
@@ -1676,10 +1668,6 @@ func (s *Server) pgSaveProfile(w http.ResponseWriter, r *http.Request) {
 	}
 	id, err := pg.SaveProfile(&p)
 	if err != nil {
-		if errors.Is(err, db.ErrJevProfileJudgeOnly) {
-			writeErr(w, http.StatusBadRequest, err.Error())
-			return
-		}
 		writeErr(w, 500, err.Error())
 		return
 	}
@@ -1773,10 +1761,6 @@ func (s *Server) pgActivateProfile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := pg.SetActiveProfile(body.ID); err != nil {
-		if errors.Is(err, db.ErrJevProfileJudgeOnly) {
-			writeErr(w, 400, err.Error())
-			return
-		}
 		if errors.Is(err, db.ErrLLMProfileNotFound) {
 			writeErr(w, 404, "LLM configuration not found")
 			return
@@ -1839,27 +1823,6 @@ func (s *Server) pgListModels(w http.ResponseWriter, r *http.Request) {
 	}
 	if apiKey == "" {
 		writeJSON(w, 200, map[string]any{"ok": false, "error": "API Key not provided"})
-		return
-	}
-
-	if provider == "jev" {
-		baseURL, proxy := strings.TrimSpace(req.BaseURL), strings.TrimSpace(req.Proxy)
-		if req.ProfileID != nil {
-			if p, err := s.m.pg.ProfileByID(*req.ProfileID); err == nil && p != nil {
-				if baseURL == "" {
-					baseURL = p.BaseURL
-				}
-				if proxy == "" {
-					proxy = p.Proxy
-				}
-			}
-		}
-		models, err := (jev.Config{BaseURL: baseURL, APIKey: apiKey, Proxy: proxy}).ListModels(r.Context())
-		if err != nil {
-			writeJSON(w, 200, map[string]any{"ok": false, "error": err.Error()})
-			return
-		}
-		writeJSON(w, 200, map[string]any{"ok": true, "models": models})
 		return
 	}
 

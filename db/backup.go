@@ -146,11 +146,11 @@ func checkRestoreTables(current, tables []BackupTable) error {
 		seen[table.Name] = true
 		columns, ok := known[table.Name]
 		if !ok {
-			return fmt.Errorf("backup contains table %s not present in current version (backup may be from a newer ARTEX version)", table.Name)
+			return fmt.Errorf("backup contains table %s not present in current version (backup may be from a newer Streetz version)", table.Name)
 		}
 		for _, column := range table.Columns {
 			if !columns[column] {
-				return fmt.Errorf("backup table %s contains column %s not present in current version (backup may be from a newer ARTEX version)", table.Name, column)
+				return fmt.Errorf("backup table %s contains column %s not present in current version (backup may be from a newer Streetz version)", table.Name, column)
 			}
 		}
 	}

@@ -26,7 +26,7 @@ func fakeIPServer(ip string) *httptest.Server {
 func TestProbeOneUserAgent(t *testing.T) {
 	for _, ua := range []string{"", "Captured-UA/1.0"} {
 		t.Run(ua, func(t *testing.T) {
-			t.Setenv("ARTEX_HTTP_USER_AGENT", ua)
+			t.Setenv("STREETZ_HTTP_USER_AGENT", ua)
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if got := r.UserAgent(); ua == "" && !strings.HasPrefix(got, "Mozilla/5.0 ") {
 					t.Errorf("random UA missing: %q", got)
@@ -281,9 +281,9 @@ func TestEgressWarnings(t *testing.T) {
 		{"W3 no false positive: different IPs", egressReport{Configured: "http://1.2.3.4:8080", Checks: okChecks},
 			false, "", "", "egress IPs are the same"},
 		{"W4 capture on + no proxy", egressReport{Capture: true, Configured: ""},
-			false, "", "Direct", ""},
+			false, "", "direct", ""},
 		{"W4 no false positive: saved config still has proxy", egressReport{Capture: true, Configured: ""},
-			true, "http://1.2.3.4:8080", "", "Global proxy is empty"},
+			true, "http://1.2.3.4:8080", "", "no global proxy is configured"},
 		{"W1 unsaved form value", egressReport{Capture: false, Configured: "socks5://1.2.3.4:1080"},
 			true, "", "not yet saved", ""},
 		{"W5 loopback 127.0.0.1", egressReport{Configured: "http://127.0.0.1:7897"},
@@ -313,7 +313,7 @@ func TestSchemeLabel(t *testing.T) {
 		"HTTPS":   "HTTPS proxy",
 		"socks5":  "SOCKS5 proxy",
 		"socks5h": "SOCKS5 proxy",
-		"socks4":  "SOCKS4 proxy",
+		"socks4":  "SOCKS4 Proxy",
 	}
 	for in, want := range cases {
 		if got := schemeLabel(in); got != want {
@@ -417,7 +417,7 @@ func TestValidateProbeURL(t *testing.T) {
 		"ftp://example.com/":             "only supports http / https",
 		"file:///etc/passwd":             "only supports http / https",
 		"/relative/path":                 "only supports http / https",
-		"http:///nohost":                 "Hostname is required",
+		"http:///nohost":                 "missing a hostname",
 		"http://127.0.0.1:8080/":         "Access to localhost",
 		"http://localhost:8080/":         "Access to localhost",
 		"http://169.254.169.254/latest/": "Access to localhost",
@@ -459,7 +459,7 @@ func TestProbeCheckRedirect(t *testing.T) {
 	redirector := httptest.NewServer(http.RedirectHandler(target.URL, http.StatusFound))
 	defer redirector.Close()
 	_, err := (&http.Client{CheckRedirect: probeCheckRedirect}).Get(redirector.URL)
-	if err == nil || !strings.Contains(err.Error(), "Cross-host redirect denied") {
+	if err == nil || !strings.Contains(err.Error(), "Refused cross-host redirect") {
 		t.Fatalf("httptest cross-host 302 should fail, got %v", err)
 	}
 }

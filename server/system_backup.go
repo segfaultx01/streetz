@@ -18,8 +18,8 @@ import (
 	"sync"
 	"time"
 
-	pgdb "github.com/Autumn-27/artex/db"
 	"github.com/klauspost/compress/zstd"
+	pgdb "streetz/db"
 )
 
 const (
@@ -99,7 +99,7 @@ func (s *Server) backupExport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !backupMu.TryLock() {
-		w.Header().Set("X-Artex-Error-Code", "backup_busy")
+		w.Header().Set("X-Streetz-Error-Code", "backup_busy")
 		writeProductError(w, 409, "backup_busy", "A backup or restore is already in progress", nil)
 		return
 	}
@@ -111,11 +111,11 @@ func (s *Server) backupExport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if active > 0 {
-		w.Header().Set("X-Artex-Error-Code", "backup_active_tasks")
+		w.Header().Set("X-Streetz-Error-Code", "backup_active_tasks")
 		writeProductError(w, 409, "backup_active_tasks", "Active or queued tasks are running. Pause them or wait for them to finish before downloading a backup.", map[string]any{"count": active})
 		return
 	}
-	name := "artex-backup-" + time.Now().Format("20060102-150405") + ".tar.zst"
+	name := "streetz-backup-" + time.Now().Format("20060102-150405") + ".tar.zst"
 	w.Header().Set("Content-Type", "application/zstd")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Cache-Control", "no-store")
@@ -484,7 +484,7 @@ func (s *Server) stageBackupUpload(ctx context.Context, body io.Reader) (*backup
 func readBackupManifest(root string) (*backupManifest, error) {
 	raw, err := os.ReadFile(filepath.Join(root, backupManifestName))
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, errors.New("Missing manifest.json (not an ARTEX Backup package, or file is incomplete)")
+		return nil, errors.New("Missing manifest.json (not a Streetz Backup package, or file is incomplete)")
 	}
 	if err != nil {
 		return nil, err
@@ -494,7 +494,7 @@ func readBackupManifest(root string) (*backupManifest, error) {
 		return nil, fmt.Errorf("Invalid manifest.json format: %w", err)
 	}
 	if manifest.Format < 1 || manifest.Format > backupFormat {
-		return nil, fmt.Errorf("Unsupported Backup format version %d (Backup may be from a newer ARTEX version)", manifest.Format)
+		return nil, fmt.Errorf("Unsupported Backup format version %d (Backup may be from a newer Streetz version)", manifest.Format)
 	}
 	if len(manifest.Tables) == 0 {
 		return nil, errors.New("No database tables in Backup")

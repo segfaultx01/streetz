@@ -11,7 +11,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Autumn-27/artex/selfupdate"
+	"streetz/selfupdate"
 )
 
 var (
@@ -180,7 +180,8 @@ func (s *Server) updateCheck(w http.ResponseWriter, r *http.Request) {
 		"os":          runtime.GOOS,
 		"arch":        runtime.GOARCH,
 		"has_backup":  selfupdate.HasBackup(),
-		"repo":        selfupdate.Repo,
+		"repo":        selfupdate.Repo(),
+		"enabled":     selfupdate.Repo() != "",
 		"boot_notice": boot.Detail,
 		"rolled_back": boot.RolledBack,
 	}

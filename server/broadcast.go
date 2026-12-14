@@ -3,7 +3,7 @@ package server
 import (
 	"sync"
 
-	"github.com/Autumn-27/artex/db"
+	"streetz/db"
 )
 
 type Broadcaster struct {

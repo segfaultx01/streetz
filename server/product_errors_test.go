@@ -28,7 +28,7 @@ func TestPasswordValidationCodes(t *testing.T) {
 		password, code, param string
 		value                 int
 	}{
-		{"short-pw", "password_too_short", "min", 8},
+		{"short", "password_too_short", "min", 8},
 		{"this-is-a-password-that-exceeds-the-seventy-two-byte-limit-for-bcrypt-validation", "password_too_long", "max", 72},
 	} {
 		if validatePassword(item.password) == "" {

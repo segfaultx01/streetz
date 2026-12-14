@@ -53,6 +53,7 @@ import { DateSelect } from "@/components/date-select";
 import { RemarkEditor } from "@/components/remark-editor";
 import { StatusBadge } from "@/components/status-badge";
 import { TablePagination } from "@/components/table-pagination";
+import { TargetCheckPanel, useTargetChecks } from "@/components/target-check";
 import { TaskLLMProfileChain } from "@/components/task-llm-profile-chain";
 import { TaskTemplateControls } from "@/components/task-template-controls";
 import { TimeSelect } from "@/components/time-select";
@@ -130,6 +131,7 @@ import { useLiveTranslation } from "@/i18n/use-live-translation";
 import { api, type ScheduleInput } from "@/lib/api";
 import { getLocalStorageValue, setLocalStorageValue } from "@/lib/local-storage.client";
 import { type SortDirection, useStoredSortPreference } from "@/lib/sort-preference";
+import { goalNeedsTargetLine, parseTargetInput, splitTargetLine, targetHost, withTargetLine } from "@/lib/targets";
 import type {
   AssetInterceptRuleInput,
   ChatAttachment,
@@ -160,7 +162,7 @@ function appendUploads(desc: string, atts: ChatAttachment[]): string {
     return `${desc.replace(/\s*$/, "")}\n${bullets}\n`;
   }
   const head = desc.trim() ? `${desc.replace(/\s*$/, "")}\n\n` : "";
-  return `${head}${UPLOAD_MARKER} Worker can open by path with Read/Bash:\\n${bullets}\n`;
+  return `${head}${UPLOAD_MARKER} Worker can open by path with Read/Bash:\n${bullets}\n`;
 }
 
 const POLL_MS = 10_000;
@@ -251,9 +253,9 @@ function taskControlAction(status: TaskStatus): "pause" | "resume" | null {
 type TaskSortField = "id" | "created" | "duration" | "status";
 
 const TASK_SORT_FIELDS: readonly TaskSortField[] = ["id", "created", "duration", "status"];
-const TASK_SORT_PREFERENCE_KEY = "artex_task_list_sort";
-const TASK_FILTER_PREFERENCE_KEY = "artex_task_list_filters";
-const TASK_COLUMNS_PREFERENCE_KEY = "artex_task_list_columns";
+const TASK_SORT_PREFERENCE_KEY = "streetz_task_list_sort";
+const TASK_FILTER_PREFERENCE_KEY = "streetz_task_list_filters";
+const TASK_COLUMNS_PREFERENCE_KEY = "streetz_task_list_columns";
 type TaskColumnKey =
   | "id"
   | "name"
@@ -420,6 +422,7 @@ export default function TasksPage() {
         (t.category_name ?? "").toLowerCase().includes(q) ||
         t.description.toLowerCase().includes(q) ||
         t.goal.toLowerCase().includes(q) ||
+        (t.targets ?? []).some((address) => address.toLowerCase().includes(q)) ||
         t.id.toLowerCase().includes(q)
       );
     });
@@ -3516,6 +3519,9 @@ function CreateTaskSheet({
   const [categoryID, setCategoryID] = React.useState<number | undefined>(undefined);
   const [description, setDescription] = React.useState("");
   const [goal, setGoal] = React.useState("");
+  const [target, setTarget] = React.useState("");
+  const { results: targetResults, check: checkTargets } = useTargetChecks();
+  const formTargets = parseTargetInput(target);
   const [selectedTemplateID, setSelectedTemplateID] = React.useState<number | null>(null);
   const [profiles, setProfiles] = React.useState<LLMProfile[]>([]);
   const [companies, setCompanies] = React.useState<Company[]>([]);
@@ -3582,7 +3588,11 @@ function CreateTaskSheet({
   }
 
   async function createTask() {
-    if (!description.trim() || !goal.trim()) {
+    const typed = splitTargetLine(description);
+    const targets = parseTargetInput(target).length > 0 ? parseTargetInput(target) : typed.targets;
+    const descriptionText = typed.body;
+    const goalText = splitTargetLine(goal).body;
+    if (!goalText || (!descriptionText && targets.length === 0)) {
       toast.error(translate("taskUI.descriptionGoalRequired"));
       return;
     }
@@ -3600,11 +3610,11 @@ function CreateTaskSheet({
       const timeoutSec = Math.max(0, Math.floor(Number(timeoutMin) || 0)) * 60;
       const heartbeatSec = Math.max(10, Math.floor(Number(heartbeatMin) || 10)) * 60;
       await api.createTask({
-        name: name.trim(),
+        name: name.trim() || (targets.length > 0 ? targetHost(targets[0]) : ""),
         remark: remark.trim(),
         categoryId: categoryID,
-        description: description.trim(),
-        goal: goal.trim(),
+        description: targets.length > 0 ? withTargetLine(targets, descriptionText) : descriptionText,
+        goal: goalNeedsTargetLine(targets, goalText) ? withTargetLine(targets, goalText) : goalText,
         llmProfileIds: llmProfileIDs.map(Number),
         sourceTaskIds: sourceTaskIDs,
         companyIds: companyIDs,
@@ -3630,6 +3640,7 @@ function CreateTaskSheet({
       setCategoryID(undefined);
       setDescription("");
       setGoal("");
+      setTarget("");
       setSelectedTemplateID(null);
       setSourceTaskIDs([]);
       setCompanyIDs([]);
@@ -3687,26 +3698,23 @@ function CreateTaskSheet({
 
         <div className="flex-1 overflow-y-auto p-6">
           <div className="grid gap-5">
-            <TaskTemplateControls
-              description={description}
-              goal={goal}
-              remark={remark}
-              categoryID={categoryID}
-              interceptRules={interceptRules}
-              workerCount={workerCount}
-              selectedTemplateID={selectedTemplateID}
-              onSelectedTemplateIDChange={setSelectedTemplateID}
-              onApply={(template) => {
-                setDescription(template.description);
-                setGoal(template.goal);
-                setRemark(template.remark ?? "");
-                setCategoryID(template.category_id ?? undefined);
-                setInterceptRules(template.intercept_rules ?? []);
-                setWorkerCount(template.worker_count ? String(template.worker_count) : "");
-                setUploadCount(0);
-              }}
-              portalContainer={sheetContentRef}
-            />
+            <div className="grid gap-2">
+              <Label htmlFor="target">{translate("taskUI.target")}</Label>
+              <Textarea
+                id="target"
+                className="min-h-20 font-mono text-sm"
+                placeholder={translate("taskUI.targetPlaceholder")}
+                value={target}
+                onChange={(e) => setTarget(e.target.value)}
+                onBlur={() => checkTargets(parseTargetInput(target))}
+              />
+              <p className="text-muted-foreground text-xs">{translate("taskUI.targetHelp")}</p>
+              <TargetCheckPanel
+                targets={parseTargetInput(target)}
+                results={targetResults}
+                onCheck={() => checkTargets(parseTargetInput(target), true)}
+              />
+            </div>
             <div className="grid gap-2">
               <Label htmlFor="name">{translate("taskUI.nameOptional")}</Label>
               <Input
@@ -3715,7 +3723,105 @@ function CreateTaskSheet({
                 value={name}
                 onChange={(e) => setName(e.target.value)}
               />
+              <p className="text-muted-foreground text-xs">{translate("taskUI.nameDefault")}</p>
             </div>
+            <div className="grid gap-2">
+              <Label htmlFor="goal">{translate("taskUI.goal")}</Label>
+              <Textarea
+                id="goal"
+                className="min-h-32"
+                placeholder={translate("taskUI.goalExample")}
+                value={goal}
+                onChange={(e) => setGoal(e.target.value)}
+              />
+              <p className="text-muted-foreground text-xs">{translate("taskUI.goalHelp")}</p>
+            </div>
+            <div className="grid gap-2">
+              <Label htmlFor="description">{translate("taskUI.description")}</Label>
+              <Textarea
+                id="description"
+                className="min-h-32"
+                placeholder={translate("taskUI.descriptionExample")}
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+              />
+              <p className="text-muted-foreground text-xs">{translate("taskUI.descriptionHelp")}</p>
+              { }
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  multiple
+                  className="hidden"
+                  onChange={(e) => void pickFiles(e.target.files)}
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => fileInputRef.current?.click()}
+                  disabled={uploading}
+                >
+                  {uploading ? <Loader2Icon className="animate-spin" /> : <PaperclipIcon />}
+                  {translate("taskUI.upload")}
+                </Button>
+                <span className="text-muted-foreground text-xs">
+                  {uploadCount > 0
+                    ? translate("taskUI.uploaded", { count: uploadCount })
+                    : translate("taskUI.uploadHelp")}
+                </span>
+              </div>
+            </div>
+            <div className="grid gap-2">
+              <Label htmlFor="worker-count">{translate("taskUI.workerCount")}</Label>
+              <Input
+                id="worker-count"
+                type="number"
+                min={0}
+                max={MAX_TASK_WORKER_COUNT}
+                className="w-40"
+                placeholder={translate("taskUI.globalDefault")}
+                value={workerCount}
+                onChange={(e) => setWorkerCount(e.target.value)}
+              />
+              <p className="text-muted-foreground text-xs">{translate("taskUI.workersHelp")}</p>
+            </div>
+            <p className="rounded-lg border bg-muted/40 p-3 text-xs text-muted-foreground">
+              {translate("taskUI.afterCreate")}
+            </p>
+            <Collapsible>
+              <CollapsibleTrigger className="group flex w-full items-center gap-2 border-t pt-4 text-sm font-medium">
+                <ChevronRightIcon className="text-muted-foreground size-4 transition-transform group-data-[state=open]:rotate-90" />
+                {translate("taskUI.advanced")}
+                <span className="text-muted-foreground ml-auto text-xs font-normal">
+                  {translate("taskUI.advancedSummary")}
+                </span>
+              </CollapsibleTrigger>
+              <CollapsibleContent className="grid gap-5 pt-5">
+            <TaskTemplateControls
+              description={
+                formTargets.length > 0 ? withTargetLine(formTargets, splitTargetLine(description).body) : description
+              }
+              goal={goal}
+              remark={remark}
+              categoryID={categoryID}
+              interceptRules={interceptRules}
+              workerCount={workerCount}
+              selectedTemplateID={selectedTemplateID}
+              onSelectedTemplateIDChange={setSelectedTemplateID}
+              onApply={(template) => {
+                const listed = splitTargetLine(template.description);
+                setTarget(listed.targets.join("\n"));
+                setDescription(listed.body);
+                setGoal(splitTargetLine(template.goal).body);
+                setRemark(template.remark ?? "");
+                setCategoryID(template.category_id ?? undefined);
+                setInterceptRules(template.intercept_rules ?? []);
+                setWorkerCount(template.worker_count ? String(template.worker_count) : "");
+                setUploadCount(0);
+              }}
+              portalContainer={sheetContentRef}
+            />
             <div className="grid gap-2">
               <Label htmlFor="remark">{translate("taskUI.remarkOptional")}</Label>
               <Textarea
@@ -3869,51 +3975,6 @@ function CreateTaskSheet({
                 </FieldGroup>
               )}
             </FieldSet>
-            <div className="grid gap-2">
-              <Label htmlFor="description">{translate("taskUI.description")}</Label>
-              <Textarea
-                id="description"
-                className="min-h-32"
-                placeholder={translate("taskUI.descriptionExample")}
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-              />
-              { }
-              <div className="flex flex-wrap items-center gap-2">
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  multiple
-                  className="hidden"
-                  onChange={(e) => void pickFiles(e.target.files)}
-                />
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => fileInputRef.current?.click()}
-                  disabled={uploading}
-                >
-                  {uploading ? <Loader2Icon className="animate-spin" /> : <PaperclipIcon />}
-                  {translate("taskUI.upload")}
-                </Button>
-                <span className="text-muted-foreground text-xs">
-                  {uploadCount > 0
-                    ? translate("taskUI.uploaded", { count: uploadCount })
-                    : translate("taskUI.uploadHelp")}
-                </span>
-              </div>
-            </div>
-            <div className="grid gap-2">
-              <Label htmlFor="goal">{translate("taskUI.goal")}</Label>
-              <Textarea
-                id="goal"
-                className="min-h-32"
-                placeholder={translate("taskUI.goalExample")}
-                value={goal}
-                onChange={(e) => setGoal(e.target.value)}
-              />
-            </div>
             <Field>
               <div className="flex items-center gap-2">
                 <Checkbox
@@ -3962,16 +4023,6 @@ function CreateTaskSheet({
               <FieldDescription>{translate("taskUI.llmChainHelp")}</FieldDescription>
             </Field>
 
-            { }
-            <Collapsible>
-              <CollapsibleTrigger className="group flex w-full items-center gap-2 border-t pt-4 text-sm font-medium">
-                <ChevronRightIcon className="text-muted-foreground size-4 transition-transform group-data-[state=open]:rotate-90" />
-                {translate("taskUI.advanced")}
-                <span className="text-muted-foreground ml-auto text-xs font-normal">
-                  {translate("taskUI.advancedSummary")}
-                </span>
-              </CollapsibleTrigger>
-              <CollapsibleContent className="grid gap-5 pt-5">
                 <div className="grid gap-2">
                   <Label htmlFor="timeout-min">{translate("taskUI.timeoutOptional")}</Label>
                   <Input
@@ -4045,20 +4096,6 @@ function CreateTaskSheet({
                     onChange={(e) => setHeartbeatMin(e.target.value)}
                   />
                   <p className="text-muted-foreground text-xs">{translate("taskUI.heartbeatHelp")}</p>
-                </div>
-                <div className="grid gap-2">
-                  <Label htmlFor="worker-count">{translate("taskUI.workerCount")}</Label>
-                  <Input
-                    id="worker-count"
-                    type="number"
-                    min={0}
-                    max={MAX_TASK_WORKER_COUNT}
-                    className="w-40"
-                    placeholder={translate("taskUI.globalDefault")}
-                    value={workerCount}
-                    onChange={(e) => setWorkerCount(e.target.value)}
-                  />
-                  <p className="text-muted-foreground text-xs">{translate("taskUI.workerCountHelp")}</p>
                 </div>
                 <div className="grid gap-2">
                   <label htmlFor="seed-first-intent" className="flex items-center gap-2 text-sm">

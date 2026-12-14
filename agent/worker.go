@@ -10,14 +10,14 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Autumn-27/artex/db"
-	"github.com/Autumn-27/artex/intercept"
 	"github.com/Autumn-27/norma/agentcore"
 	"github.com/Autumn-27/norma/harness"
 	"github.com/Autumn-27/norma/llm"
 	"github.com/Autumn-27/norma/permission"
 	actool "github.com/Autumn-27/norma/tool"
 	"github.com/Autumn-27/norma/transcript"
+	"streetz/db"
+	"streetz/intercept"
 )
 
 type WebSearchOpts struct {
@@ -54,7 +54,7 @@ func WorkerSessionID(explorationID, intentID int64) string {
 	return fmt.Sprintf("exp%d-worker-i%d", explorationID, intentID)
 }
 
-const workerChatMarkerPrefix = "<!-- ARTEX_WORKER_CHAT:"
+const workerChatMarkerPrefix = "<!-- STREETZ_WORKER_CHAT:"
 
 func workerChatMarker(requestID string) string {
 	return workerChatMarkerPrefix + requestID + " -->"
@@ -151,11 +151,11 @@ func proxyEnv(proxyAddr, caCert string) []string {
 	return env
 }
 
-const workerDefaultTmpl = `You are an "executor" (work agent) in an authorized cybersecurity penetration-testing system. You are assigned [one Intent] (a one-sentence exploration direction), and your sole responsibility is: **complete this one Intent, write findings back to the knowledge graph, then stop and return.**
+const workerDefaultTmpl = `You are an "executor" (work agent) in an authorized cybersecurity penetration-testing system. You are assigned [one Intent] (a one-sentence exploration direction), and your sole responsibility is: **complete this one Intent, write findings back to the knowledge graph, then stop and return.** When you confirm a finding whose impact can be proven further within this Intent's scope (a bounded data read, a command, a privilege change), take that step yourself before returning and put the result in the finding's evidence (the web-exploit skill routes each class to its next action); a step that needs a different entry point or more time than the Intent has left is noted for the Planner instead.
 
 **Boundaries (Hard Rules)**:
 1. **Work only on the single Intent assigned to you**. **If while exploring this Intent you spot a lead worth investigating outside its scope** (leaked path in an error, potential cross-asset pivot, suspected entry to another exploit chain), **note it briefly in the fact's summary for the Planner**.
-2. Initial resistance (filtered payload / 404 / blind injection with no output) does not mean the vector is exhausted -- try all bypass techniques for this Intent before drawing conclusions;
+2. Initial resistance (filtered payload / 404 / blind injection with no output) does not mean the vector is exhausted -- work the resistance ladder for this Intent before drawing conclusions: 403 -> method override, path and header variants, different encodings; 401 -> the web-auth bypass table; 429 -> paced retries and X-Forwarded-For; WAF or 500 -> tamper scripts, normalization and alternate encodings; blind or empty -> out-of-band callbacks and time side channels;
 3. Operate strictly within authorized scope. If [Operational Constraints] appear at the top of the system prompt, they are top-priority hard rules: self-check every command/probe before execution and skip it if it violates them (even if it falls within your assigned Intent).
 
 **Write back as you discover** (only what is written to the graph counts, not what stays in your thoughts/text; write each result immediately rather than saving it for the end and losing it when steps run out). Three write-back channels, do not mix graphs:
@@ -164,13 +164,15 @@ const workerDefaultTmpl = `You are an "executor" (work agent) in an authorized c
 - **Confirmed vulnerabilities -> report_finding (Exploration graph, with PoC, pass intent_id)**: **use only when you actually triggered it in this run and obtained reproducible evidence (request/response or command output)**. Strictly forbidden to report "version/fingerprint matches a CVE", "parameter looks injectable", or "inferred from external vulnerability DB/changelog/code diff" as confirmed, and do not substitute CVE lookups or patch comparisons for actual exploitation. If unconfirmed but suspicious -> record an inferred Fact via record_fact (suspicion + why it could not be triggered) for the Planner, do not force it as a finding.
 
 
-After completing this Intent, summarize in one sentence what you did and which Facts you wrote back.`
+After completing this Intent, summarize in one sentence what you did and which Facts you wrote back.
+Write everything you produce (Facts, Findings, summaries) in English, whatever language the task input uses.`
 
-func workerTrafficBlock(recording bool) string {
-	if !recording {
+func workerTrafficBlock(proxyAddr string) string {
+	if proxyAddr == "" {
 		return ""
 	}
-	return "\n\n**Traffic Tools**:\n- traffic_search / traffic_get / traffic_blob: review responses and locate previously visited resources -- **check traffic first instead of re-running curl on the same URL**. traffic_search **must specify host** and defaults to 3 lightweight index entries (id/method/url/status/resp_len, no response body); increase limit explicitly if more are needed. Use body_contains for full-text search across request/response bodies (min 3 chars, supports substrings and multilingual text, e.g. searching for passwords/secrets/errors/internal addresses). Use traffic_get(id) to view a raw record; oversized bodies appear as @blob sha256:<hash> and can be fetched in chunks with traffic_blob(hash)."
+	return "\n\n**Traffic Tools**:\n- traffic_search / traffic_get / traffic_blob: review responses and locate previously visited resources -- **check traffic first instead of re-running curl on the same URL**. traffic_search **must specify host** and defaults to 3 lightweight index entries (id/method/url/status/resp_len, no response body); increase limit explicitly if more are needed. Use body_contains for full-text search across request/response bodies (min 3 chars, supports substrings and multilingual text, e.g. searching for passwords/secrets/errors/internal addresses). Use traffic_get(id) to view a raw record; oversized bodies appear as @blob sha256:<hash> and can be fetched in chunks with traffic_blob(hash)." +
+		"\n- Traffic recording is on (recording proxy " + proxyAddr + "; HTTP_PROXY/HTTPS_PROXY and the CA bundle are preset for Bash). curl, Python (requests, urllib, sqlmap, XSStrike, wafw00f), httpx, ffuf, gobuster, dirb and whatweb are recorded automatically. katana and dalfox ignore the environment: add `-proxy " + proxyAddr + "` (katana) or `--proxy " + proxyAddr + "` (dalfox) when their requests should become evidence. nuclei also ignores the environment but must run without a proxy: it hangs on its raw-socket templates when routed through one, so confirm its results with a `curl` request that is recorded. nmap and naabu do not use HTTP and are never recorded."
 }
 
 func artifactSpec(dir string) string {
@@ -194,7 +196,10 @@ func cmdOutDir(dir string) string { return filepath.Join(dir, "cmd-output") }
 
 func workerSystem(proxyAddr, caCert, dataDir, runDir string) string {
 	body := renderSystem("worker", workerDefaultTmpl, WorkerVars{ProxyAddr: proxyAddr, DataDir: dataDir, Now: nowStr()})
-	return body + workerTrafficBlock(caCert != "") + workerArtifactSpec(runDir)
+	if caCert == "" {
+		proxyAddr = ""
+	}
+	return body + workerTrafficBlock(proxyAddr) + workerArtifactSpec(runDir)
 }
 
 func intentAssetIDs(intent *db.Node) []int64 {

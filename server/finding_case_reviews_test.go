@@ -7,22 +7,22 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Autumn-27/artex/intercept"
+	"streetz/intercept"
 )
 
 func TestFindingCaseReviewTaskMessagePolicy(t *testing.T) {
 	message := fmt.Sprintf(findingCaseReviewTaskMessage, `[101,102,103]`)
 	for _, want := range []string{
 		"finding_ids=[101,102,103]",
-		"AI directly determines whether they share the same actual root cause",
-		"Same endpoint/route, handler or backend component, parameter, or missing check",
-		"Call merge_finding_records directly to complete merging",
-		"No longer submit suggestions awaiting manual confirmation",
-		"Keep independent",
-		"Update the unified report on a best-effort basis",
-		"A missing or outdated unified report does not block complete_finding_case_review",
-		"Do not merge records outside the current scope",
-		"Do not probe the target",
+		"determine directly whether they share the same actual root cause",
+		"same endpoint/route, handler or backend component, parameter, or missing check",
+		"call merge_finding_records directly to merge them",
+		"instead of submitting suggestions for manual confirmation",
+		"keep independent",
+		"Update the unified report for existing or newly created groups whenever possible",
+		"a missing or outdated unified report does not block complete_finding_case_review",
+		"do not merge records outside this scope",
+		"do not probe targets",
 		"merged or independent only",
 	} {
 		if !strings.Contains(message, want) {

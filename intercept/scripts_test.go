@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Autumn-27/artex/db"
 	_ "modernc.org/sqlite"
+	"streetz/db"
 )
 
 func TestInlineShellCaptureCombinations(t *testing.T) {

@@ -16,13 +16,13 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/Autumn-27/artex/agent"
-	pgdb "github.com/Autumn-27/artex/db"
-	"github.com/Autumn-27/artex/enrich"
-	"github.com/Autumn-27/artex/guard"
-	"github.com/Autumn-27/artex/intercept"
-	"github.com/Autumn-27/artex/traffic"
 	actool "github.com/Autumn-27/norma/tool"
+	"streetz/agent"
+	pgdb "streetz/db"
+	"streetz/enrich"
+	"streetz/guard"
+	"streetz/intercept"
+	"streetz/traffic"
 )
 
 type Task struct {
@@ -323,7 +323,7 @@ const (
 	settingNoaCompaction       = "noa_compaction"
 	defaultWebSearchBackend    = "ddgs"
 	deepSeekWebSearchBackend   = "deepseek"
-	defaultWorkers             = 3
+	defaultWorkers             = 5
 	defaultConcurrencyLimit    = 5
 	defaultBrowserScreenshot   = true
 	defaultScreenshotTimestamp = true
@@ -490,9 +490,6 @@ func (m *Manager) SetWorkerPools(pools []WorkerPool, legacyWorkers ...int) error
 			}
 			if profile == nil {
 				return fmt.Errorf("profile_id %d in worker_pools does not exist", pool.ProfileID)
-			}
-			if profile.Format == "jev" {
-				return pgdb.ErrJevProfileJudgeOnly
 			}
 		}
 	}

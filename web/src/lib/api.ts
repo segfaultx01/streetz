@@ -1,4 +1,3 @@
-
 import type { ChatMention } from "@/lib/chat-mentions";
 import { MOCK } from "@/lib/mock/enabled";
 import { mockHandle, mockTaskFileURL } from "@/lib/mock/handler";
@@ -88,6 +87,7 @@ import type {
   SSTask,
   Stats,
   SystemMetrics,
+  TargetCheck,
   Task,
   TaskArchive,
   TaskArchivePage,
@@ -124,8 +124,7 @@ export function downloadFilename(contentDisposition: string, fallback: string): 
   if (encoded) {
     try {
       return decodeURIComponent(encoded.replace(/^"|"$/g, ""));
-    } catch {
-    }
+    } catch {}
   }
   const legacy = contentDisposition.match(/(?:^|;)\s*filename\s*=\s*(?:"([^"]*)"|([^;\s]+))/i);
   return (legacy?.[1] ?? legacy?.[2] ?? fallback).trim() || fallback;
@@ -133,7 +132,7 @@ export function downloadFilename(contentDisposition: string, fallback: string): 
 
 function getToken(): string | null {
   if (typeof window === "undefined") return null;
-  return localStorage.getItem("artex_token");
+  return localStorage.getItem("streetz_token");
 }
 
 let basicAuthReloading = false;
@@ -143,7 +142,7 @@ export async function apiFetch(input: string, init?: RequestInit): Promise<Respo
   if (basicAuthReloading) throw new Error("Access verification expired, re-verifying");
   const response = await fetch(input, init);
   if (basicAuthReloading) throw new Error("Access verification expired, re-verifying");
-  if (response.status === 401 && response.headers.get("X-Artex-Auth") === "basic") {
+  if (response.status === 401 && response.headers.get("X-Streetz-Auth") === "basic") {
     basicAuthReloading = true;
     window.location.reload();
     throw new Error("Access verification expired, re-verifying");
@@ -246,11 +245,10 @@ export async function http<T>(path: string, init?: RequestInit): Promise<T> {
       if (payload.params && typeof payload.params === "object" && !Array.isArray(payload.params)) {
         params = payload.params as Record<string, unknown>;
       }
-    } catch {
-    }
+    } catch {}
     if (r.status === 401 && typeof window !== "undefined") {
-      localStorage.removeItem("artex_token");
-      document.cookie = "artex_token=; path=/; max-age=0";
+      localStorage.removeItem("streetz_token");
+      document.cookie = "streetz_token=; path=/; max-age=0";
       window.location.href = "/login";
     }
     throw new ApiError(message, code, params);
@@ -260,7 +258,7 @@ export async function http<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 function mockReport(_task?: string): string {
-  return `# ARTEX Penetration Test Report -- Acme Corp
+  return `# Streetz Penetration Test Report -- Acme Corp
 
 ## Overview
 - Scope: acme.com (including www / admin / api / shop / vpn subdomains)
@@ -396,7 +394,8 @@ export const api = {
       headers: token ? { Authorization: `Bearer ${token}` } : {},
     });
     if (!response.ok) {
-      const code = response.headers.get("X-Artex-Error-Code") ?? (response.status === 409 ? "backup_busy" : undefined);
+      const code =
+        response.headers.get("X-Streetz-Error-Code") ?? (response.status === 409 ? "backup_busy" : undefined);
       throw new ApiError(`HEAD /system/backup/export: ${response.status}`, code);
     }
     const a = document.createElement("a");
@@ -416,11 +415,15 @@ export const api = {
   login: (username: string, password: string) => post<{ token: string }>("/auth/login", { username, password }),
   initPassword: (password: string) => post<{ token: string }>("/auth/init", { password }),
   changePassword: (oldPassword: string, newPassword: string) =>
-    post<{ ok: boolean }>("/auth/change-password", { old_password: oldPassword, new_password: newPassword }),
+    post<{ ok: boolean; token?: string }>("/auth/change-password", {
+      old_password: oldPassword,
+      new_password: newPassword,
+    }),
 
   tasks: () =>
     get<{ tasks: Task[]; active: string }>("/tasks").then((r) => ({ tasks: arr(r.tasks), active: r.active ?? "" })),
   task: (id: string) => get<Task>(`/tasks/${encodeURIComponent(id)}`),
+  checkTarget: (address: string) => post<TargetCheck>("/targets/check", { address }),
   createTask: (input: {
     name?: string;
     remark?: string;
@@ -966,9 +969,18 @@ export const api = {
     ),
   activeFindingRetests: () =>
     get<{ retests: ActiveFindingRetest[] }>("/exploration/findings/retests/active").then((r) => arr(r.retests)),
-  startFindingRetest: (id: string, notes: string) =>
+  startFindingRetest: (id: string, notes: string, mode: "retest" | "reproduce" = "retest") =>
     post<{ retest: FindingRetest; created: boolean }>(`/exploration/findings/${encodeURIComponent(id)}/retests`, {
       notes,
+      mode,
+    }),
+  findingCaseRetests: (id: string) =>
+    get<{ retests: FindingRetest[] }>(`/exploration/finding-cases/${encodeURIComponent(id)}/retests`).then((r) =>
+      arr(r.retests),
+    ),
+  startFindingCaseRetest: (id: string, mode: "retest" | "reproduce" = "retest") =>
+    post<{ retest: FindingRetest; created: boolean }>(`/exploration/finding-cases/${encodeURIComponent(id)}/retests`, {
+      mode,
     }),
   deepenFinding: (id: string, description: string) =>
     post<FindingDeepenResponse>(`/exploration/findings/${id}/deepen`, { description }),
@@ -1017,6 +1029,13 @@ export const api = {
       cursor: r.cursor ?? 0,
     }));
   },
+  latestActivity: (task: string, limit = 60) =>
+    get<{ items: Activity[]; cursor: number }>(
+      `/exploration/activity?task=${encodeURIComponent(task)}&latest=${limit}`,
+    ).then((r) => ({
+      items: arr(r.items),
+      cursor: r.cursor ?? 0,
+    })),
   activityDetail: (id: number, task?: string) => get<{ detail: string }>(`/exploration/activity/${id}${tq(task)}`),
   activityHistory: (task: string, session: string, before = 0, limit = 200) => {
     const q = new URLSearchParams({ session, limit: String(limit) });
@@ -1104,7 +1123,10 @@ export const api = {
         page.total < 0 ||
         typeof page.enabled !== "boolean"
       ) {
-        throw new ApiError("The intelligence response is incomplete. Refresh to try again.", "intelligence_response_invalid");
+        throw new ApiError(
+          "The intelligence response is incomplete. Refresh to try again.",
+          "intelligence_response_invalid",
+        );
       }
       return page;
     }),
@@ -1142,6 +1164,12 @@ export const api = {
     tavily_search_api_key?: string;
     deepseek_search_api_key?: string;
   }) => post<{ ok: boolean; error?: string; count?: number; backend?: string }>(`/settings/web-search/test`, patch),
+
+  testShodan: (key = "") =>
+    post<{ ok: boolean; error?: string; plan?: string; query_credits?: number; scan_credits?: number }>(
+      `/settings/shodan/test`,
+      { shodan_api_key: key },
+    ),
 
   testEgressProxy: (patch: { global_proxy?: string; probe_url?: string; resume?: boolean }) =>
     post<EgressReport>(`/settings/proxy/test`, patch),

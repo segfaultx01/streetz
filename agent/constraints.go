@@ -3,7 +3,7 @@ package agent
 import (
 	"strings"
 
-	"github.com/Autumn-27/artex/db"
+	"streetz/db"
 )
 
 func constraintBlock(ts *db.ExplorationStore) string {

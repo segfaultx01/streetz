@@ -308,7 +308,7 @@ CREATE TABLE IF NOT EXISTS settings (
 CREATE TABLE IF NOT EXISTS llm_profiles (
     id               BIGSERIAL PRIMARY KEY,
     name             TEXT NOT NULL UNIQUE,
-    format           TEXT NOT NULL CHECK (format IN ('openai','anthropic','openai-responses','gemini','jev')),
+    format           TEXT NOT NULL CHECK (format IN ('openai','anthropic','openai-responses','gemini')),
     base_url         TEXT,
     proxy            TEXT,
     model            TEXT NOT NULL,
@@ -344,7 +344,7 @@ ALTER TABLE llm_profiles ADD COLUMN IF NOT EXISTS pool_exclude BOOLEAN NOT NULL 
 ALTER TABLE llm_profiles ADD COLUMN IF NOT EXISTS streaming    BOOLEAN NOT NULL DEFAULT true;
 ALTER TABLE llm_profiles DROP CONSTRAINT IF EXISTS llm_profiles_format_check;
 ALTER TABLE llm_profiles ADD  CONSTRAINT llm_profiles_format_check
-    CHECK (format IN ('openai','anthropic','openai-responses','gemini','jev'));
+    CHECK (format IN ('openai','anthropic','openai-responses','gemini'));
 
 ALTER TABLE llm_profiles ADD COLUMN IF NOT EXISTS max_tokens       INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE llm_profiles ADD COLUMN IF NOT EXISTS max_tokens_field TEXT    NOT NULL DEFAULT '';
@@ -569,7 +569,7 @@ CREATE TRIGGER trg_task_asset_links_upd BEFORE UPDATE ON task_asset_links
 CREATE OR REPLACE FUNCTION sync_task_asset_links() RETURNS trigger AS $$
 BEGIN
     INSERT INTO task_asset_links(task_id, asset_id, source, source_summary)
-    SELECT task.id, NEW.id, 'system', '任务执行期间自动关联'
+    SELECT task.id, NEW.id, 'system', 'Automatically linked during task execution'
     FROM unnest(NEW.task_ids) AS requested(task_id)
     JOIN tasks task ON task.id=requested.task_id AND task.deleted_at IS NULL
     ON CONFLICT (task_id, asset_id) DO NOTHING;
@@ -585,7 +585,7 @@ CREATE TRIGGER trg_assets_task_links AFTER INSERT OR UPDATE OF task_ids ON asset
     FOR EACH ROW EXECUTE FUNCTION sync_task_asset_links();
 
 INSERT INTO task_asset_links(task_id, asset_id, source, source_summary)
-SELECT task.id, asset.id, 'legacy', '由历史任务资产关联迁移'
+SELECT task.id, asset.id, 'legacy', 'Migrated from historical task asset links'
 FROM assets asset
 CROSS JOIN LATERAL unnest(asset.task_ids) AS requested(task_id)
 JOIN tasks task ON task.id=requested.task_id AND task.deleted_at IS NULL
@@ -1019,10 +1019,18 @@ CREATE TABLE IF NOT EXISTS finding_retests (
 CREATE INDEX IF NOT EXISTS idx_finding_retests_history ON finding_retests(finding_id, id DESC);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_finding_retests_active ON finding_retests(finding_id)
     WHERE status IN ('pending','running');
+ALTER TABLE finding_retests ADD COLUMN IF NOT EXISTS mode TEXT NOT NULL DEFAULT 'retest';
+ALTER TABLE finding_retests ADD COLUMN IF NOT EXISTS script_path TEXT NOT NULL DEFAULT '';
+ALTER TABLE finding_retests ADD COLUMN IF NOT EXISTS command TEXT NOT NULL DEFAULT '';
+ALTER TABLE finding_retests ADD COLUMN IF NOT EXISTS output TEXT NOT NULL DEFAULT '';
+ALTER TABLE finding_retests ADD COLUMN IF NOT EXISTS script TEXT NOT NULL DEFAULT '';
+ALTER TABLE finding_retests ADD COLUMN IF NOT EXISTS impact TEXT NOT NULL DEFAULT '';
+ALTER TABLE finding_retests ADD COLUMN IF NOT EXISTS baseline TEXT NOT NULL DEFAULT '';
+ALTER TABLE finding_retests ADD COLUMN IF NOT EXISTS caveats TEXT NOT NULL DEFAULT '';
 
 CREATE OR REPLACE FUNCTION stop_deleted_conversation_retest() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
-    UPDATE finding_retests SET status='stopped', error='复测会话已删除', finished_at=now()
+    UPDATE finding_retests SET status='stopped', error='Retest conversation deleted', finished_at=now()
     WHERE conversation_id=OLD.id AND status IN ('pending','running');
     RETURN OLD;
 END;
@@ -1314,7 +1322,7 @@ BEGIN
         IF TG_OP='DELETE' THEN
             SELECT count(*) INTO remaining FROM finding_case_members WHERE case_id=cid;
             INSERT INTO finding_case_events(case_id,action,actor,reason,finding_ids)
-                VALUES(cid,'member_deleted','system','成员移出或删除',jsonb_build_array(OLD.finding_id));
+                VALUES(cid,'member_deleted','system','Member removed or deleted',jsonb_build_array(OLD.finding_id));
             IF remaining < 2 THEN
                 UPDATE finding_cases SET active=false WHERE id=cid;
                 DELETE FROM finding_case_members WHERE case_id=cid;

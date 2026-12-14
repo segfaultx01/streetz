@@ -17,8 +17,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/Autumn-27/artex/internal/httpidentity"
-	"github.com/Autumn-27/artex/traffic"
+	"streetz/internal/httpidentity"
+	"streetz/traffic"
 )
 
 const settingEgressProbeURL = "egress_probe_url"
@@ -479,7 +479,7 @@ func egressWarningDetails(rep egressReport, pending bool, savedProxy string) []p
 
 	if isLoopbackProxy(rep.Configured) {
 		add("loopback_proxy", nil, "Proxy address is a loopback address (127.0.0.1 / localhost)."+
-			"If ARTEX runs inside a container, 127.0.0.1 refers to the container itself and cannot reach a proxy on the host;"+
+			"If Streetz runs inside a container, 127.0.0.1 refers to the container itself and cannot reach a proxy on the host;"+
 			"use a reachable host IP instead (e.g. http://192.168.x.x:port).")
 	}
 

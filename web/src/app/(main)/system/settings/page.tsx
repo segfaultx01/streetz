@@ -6,6 +6,7 @@ import {
   CameraIcon,
   CpuIcon,
   FlaskConicalIcon,
+  GlobeIcon,
   KeyboardIcon,
   RadioTowerIcon,
   SearchIcon,
@@ -60,6 +61,10 @@ export default function SystemSettingsPage() {
   const [deepSeekKeySet, setDeepSeekKeySet] = React.useState(false);
   const [deepSeekKeyInput, setDeepSeekKeyInput] = React.useState("");
   const [savingDeepSeekKey, setSavingDeepSeekKey] = React.useState(false);
+  const [shodanKeySet, setShodanKeySet] = React.useState(false);
+  const [shodanKeyInput, setShodanKeyInput] = React.useState("");
+  const [savingShodanKey, setSavingShodanKey] = React.useState(false);
+  const [testingShodan, setTestingShodan] = React.useState(false);
   const [savingTavilyKey, setSavingTavilyKey] = React.useState(false);
   const [proxyInput, setProxyInput] = React.useState("");
   const [savingProxy, setSavingProxy] = React.useState(false);
@@ -128,6 +133,7 @@ export default function SystemSettingsPage() {
     setBraveKeySet(!!s.brave_key_set);
     setTavilyKeySet(!!s.tavily_key_set);
     setDeepSeekKeySet(!!s.deepseek_search_key_set);
+    setShodanKeySet(!!s.shodan_key_set);
     setProxyInput(s.web_search_proxy ?? "");
     const savedProxy = s.global_proxy ?? "";
     setGlobalProxyInput(savedProxy);
@@ -436,6 +442,39 @@ export default function SystemSettingsPage() {
       .finally(() => setSavingKey(false));
   };
 
+  const saveShodanKey = () => {
+    setSavingShodanKey(true);
+    api
+      .setSettings({ shodan_api_key: shodanKeyInput })
+      .then((s) => {
+        apply(s);
+        setShodanKeyInput("");
+        toast.success(t("settings.shodanKeySaved"));
+      })
+      .catch((e) => toast.error(t("settings.saveFailedPrefix") + localizedError(e, t)))
+      .finally(() => setSavingShodanKey(false));
+  };
+
+  const runShodanTest = () => {
+    setTestingShodan(true);
+    api
+      .testShodan(shodanKeyInput.trim())
+      .then((r) => {
+        if (r.ok) {
+          toast.success(
+            t("settings.shodanTestSucceeded", {
+              plan: r.plan ?? "-",
+              credits: String(r.query_credits ?? 0),
+            }),
+          );
+        } else {
+          toast.error(t("settings.shodanTestFailedPrefix") + (r.error || t("settings.unknownError")));
+        }
+      })
+      .catch((e) => toast.error(t("settings.shodanTestFailedPrefix") + localizedError(e, t)))
+      .finally(() => setTestingShodan(false));
+  };
+
   const saveTavilyKey = () => {
     setSavingTavilyKey(true);
     api
@@ -501,9 +540,7 @@ export default function SystemSettingsPage() {
         setProxyPoolLogs(r.switch_log);
         setProxyPoolText("");
         if (r.errors.length)
-          toast.error(
-            r.errors.map((e) => t("settings.importLineError", { line: e.line, message: e.error })).join(";"),
-          );
+          toast.error(r.errors.map((e) => t("settings.importLineError", { line: e.line, message: e.error })).join(";"));
         else toast.success(t("settings.proxyPoolImported"));
       })
       .catch((e) => toast.error(t("settings.importFailedPrefix") + localizedError(e, t)));
@@ -902,7 +939,7 @@ export default function SystemSettingsPage() {
                     <Button type="button" onClick={saveGlobalProxy} disabled={!loaded || savingGlobalProxy}>
                       {t("settings.save")}
                     </Button>
-                    { }
+                    {}
                     <Button type="button" variant="outline" onClick={testEgress} disabled={!loaded || egressTesting}>
                       {egressTesting ? t("settings.testing") : t("settings.testProxy")}
                     </Button>
@@ -966,14 +1003,14 @@ export default function SystemSettingsPage() {
                     onCheckedChange={(checked) => void toggleEgressVisibility(checked)}
                   />
                 </div>
-                { }
+                {}
                 <details className="text-xs">
                   <summary className="text-muted-foreground cursor-pointer select-none">
                     {t("settings.egressTestDetails")}
                   </summary>
                   <p className="text-muted-foreground mt-2 leading-relaxed">{t("settings.egressTestHelp")}</p>
                 </details>
-                { }
+                {}
                 <details className="text-xs">
                   <summary className="text-muted-foreground cursor-pointer select-none">
                     {t("settings.customProbe")}
@@ -1672,6 +1709,59 @@ export default function SystemSettingsPage() {
             </Card>
 
             <Card
+              className={`${isSettingVisible("network", "settings.keywords.shodan") ? "" : "hidden"} mb-4 break-inside-avoid md:mb-6`}
+            >
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2 text-base">
+                  <GlobeIcon className="size-4" />
+                  {t("settings.shodan")}
+                </CardTitle>
+                <CardDescription>{t("settings.shodanOverview")}</CardDescription>
+              </CardHeader>
+              <CardContent className="flex flex-col gap-3">
+                <div className="flex flex-col gap-2">
+                  <Label htmlFor="shodan-key" className="text-sm font-normal text-muted-foreground">
+                    Shodan API Key
+                    {shodanKeySet && <span className="ml-2 text-xs text-emerald-500">{t("settings.configured")}</span>}
+                  </Label>
+                  <div className="flex items-center gap-2">
+                    <Input
+                      id="shodan-key"
+                      type="password"
+                      autoComplete="off"
+                      placeholder={
+                        shodanKeySet ? t("settings.keyConfiguredPlaceholder") : t("settings.shodanKeyPlaceholder")
+                      }
+                      value={shodanKeyInput}
+                      disabled={!loaded || savingShodanKey}
+                      onChange={(e) => setShodanKeyInput(e.target.value)}
+                    />
+                    <Button
+                      type="button"
+                      onClick={saveShodanKey}
+                      disabled={!loaded || savingShodanKey || shodanKeyInput.trim() === ""}
+                    >
+                      {t("settings.save")}
+                    </Button>
+                  </div>
+                  <p className="text-muted-foreground text-xs">{t("settings.shodanKeyHelp")}</p>
+                </div>
+                <div className="flex items-center justify-between gap-4 border-t pt-4">
+                  <p className="text-muted-foreground text-xs">{t("settings.shodanTestHelp")}</p>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={runShodanTest}
+                    disabled={!loaded || testingShodan}
+                    className="shrink-0"
+                  >
+                    {testingShodan ? t("settings.testing") : t("settings.testShodan")}
+                  </Button>
+                </div>
+              </CardContent>
+            </Card>
+
+            <Card
               className={`${isSettingVisible("network", "settings.keywords.python") ? "" : "hidden"} mb-4 break-inside-avoid md:mb-6`}
             >
               <CardHeader>
@@ -1763,13 +1853,11 @@ export default function SystemSettingsPage() {
                                 {t("settings.profileUnavailableSuffix")}
                               </SelectItem>
                             ) : null}
-                            {llmProfiles
-                              .filter((profile) => profile.format !== "jev")
-                              .map((profile) => (
-                                <SelectItem key={profile.id} value={profile.id}>
-                                  {profile.name} · {profile.model}
-                                </SelectItem>
-                              ))}
+                            {llmProfiles.map((profile) => (
+                              <SelectItem key={profile.id} value={profile.id}>
+                                {profile.name} · {profile.model}
+                              </SelectItem>
+                            ))}
                           </SelectContent>
                         </Select>
                         <Input

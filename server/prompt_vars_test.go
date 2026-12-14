@@ -3,7 +3,7 @@ package server
 import (
 	"testing"
 
-	"github.com/Autumn-27/artex/db"
+	"streetz/db"
 )
 
 func TestWithGlobalVarsDedupesCollidingNames(t *testing.T) {

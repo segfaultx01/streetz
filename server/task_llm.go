@@ -12,11 +12,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Autumn-27/artex/agent"
-	"github.com/Autumn-27/artex/db"
-	"github.com/Autumn-27/artex/llmrec"
+	"github.com/Autumn-27/norma/harness"
 	"github.com/Autumn-27/norma/llm"
 	"github.com/Autumn-27/norma/transcript"
+	"streetz/agent"
+	"streetz/db"
+	"streetz/llmrec"
 )
 
 type taskAgentBundle struct {
@@ -530,6 +531,11 @@ func (s *Server) agentsForTask(t *Task) *taskAgentBundle {
 	pl.SetWebSearch(s.webSearchFor("planner"))
 	pl.SetConstraintInject(s.constraintInjectPlanner)
 	pl.SetCompactor(agent.NewCompactor(plannerRuntime, "task-router"))
+	var guardHooks harness.HookRunner
+	if t.Guard != nil {
+		guardHooks = t.Guard.Hooks()
+	}
+	pl.SetGuardHooks(guardHooks)
 	main := agent.NewMainAgent(mainRuntime, "task-router", s.m.dir, tx, mainRuntime.CompactionWindow(), s.agentMaxTurns("mainagent"))
 	main.SetFindingRecorder(s.evidenceStore())
 	main.SetCompactionWindowResolver(mainRuntime.CompactionWindow)
@@ -540,6 +546,7 @@ func (s *Server) agentsForTask(t *Task) *taskAgentBundle {
 	main.SetProxyProvider(s.m.ProxyAddr)
 	main.SetWebSearch(s.webSearchFor("mainagent"))
 	main.SetSteerWork(s.engine.SteerWork)
+	main.SetGuardHooks(guardHooks)
 	bundle := &taskAgentBundle{
 		runtime: goalRuntime, plannerRuntime: plannerRuntime, workerRuntime: workerRuntime,
 		mainRuntime: mainRuntime, pl: pl, wk: wk, main: main, pinnedWorkers: map[int64]*agent.Worker{},

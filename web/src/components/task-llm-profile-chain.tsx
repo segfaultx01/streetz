@@ -56,13 +56,12 @@ export function TaskLLMProfileChain({
   portalContainer,
 }: TaskLLMProfileChainProps) {
   const { t: translate } = useLiveTranslation();
-  const chatProfiles = React.useMemo(() => profiles.filter((profile) => profile.format !== "jev"), [profiles]);
   const profilesByID = React.useMemo(
-    () => new Map(chatProfiles.map((profile) => [profile.id, profile])),
-    [chatProfiles],
+    () => new Map(profiles.map((profile) => [profile.id, profile])),
+    [profiles],
   );
-  const itemIDs = React.useMemo(() => chatProfiles.map((profile) => profile.id), [chatProfiles]);
-  const profilesUnavailable = chatProfiles.length === 0;
+  const itemIDs = React.useMemo(() => profiles.map((profile) => profile.id), [profiles]);
+  const profilesUnavailable = profiles.length === 0;
   const currentProfileID = activeProfileId && value.includes(activeProfileId) ? activeProfileId : value[0];
   const currentIndex = value.indexOf(currentProfileID);
 

@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Autumn-27/artex/db"
+	"streetz/db"
 )
 
 func TestEnsureBrowserMCPArgs(t *testing.T) {
@@ -58,8 +58,12 @@ func TestResolveStdioMCPCommand(t *testing.T) {
 
 	lookPath = func(string) (string, error) { return "", errors.New("not found") }
 	cmd, args = resolveStdioMCPCommand("npx", []string{"@playwright/mcp", "--browser", "chromium"})
-	if cmd != "npx" || !reflect.DeepEqual(args, []string{"-y", "@playwright/mcp", "--browser", "chromium"}) {
-		t.Fatalf("npx fallback: got (%q, %v)", cmd, args)
+	if cmd != "npx" || !reflect.DeepEqual(args, []string{"-y", "@playwright/mcp@" + bundledPlaywrightMCP, "--browser", "chromium"}) {
+		t.Fatalf("npx fallback must pin the bundled version: got (%q, %v)", cmd, args)
+	}
+	cmd, args = resolveStdioMCPCommand("npx", []string{"-y", "@playwright/mcp@0.0.80", "--browser", "chromium"})
+	if cmd != "npx" || !reflect.DeepEqual(args, []string{"-y", "@playwright/mcp@0.0.80", "--browser", "chromium"}) {
+		t.Fatalf("an explicit version must be kept: got (%q, %v)", cmd, args)
 	}
 
 	cmd, args = resolveStdioMCPCommand("npx", []string{"some-other-mcp", "--flag"})

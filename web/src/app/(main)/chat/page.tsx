@@ -88,7 +88,7 @@ function fmtDuration(ms: number): string {
 const HISTORY_PAGE = 200;
 const CONVERSATION_LIST_PAGE = 100;
 
-const COLLAPSED_AGENTS_KEY = "artex.chat.collapsed-agents";
+const COLLAPSED_AGENTS_KEY = "streetz.chat.collapsed-agents";
 
 function conversationIsPinned(conversation: Conversation): boolean {
   return conversation.pinned ?? Boolean(conversation.pinned_at);
@@ -335,9 +335,7 @@ function LLMProfileRow({
               </span>
             )}
           </button>
-          {profiles
-            .filter((p) => p.format !== "jev")
-            .map((p) => (
+          {profiles.map((p) => (
               <button
                 key={p.id}
                 type="button"

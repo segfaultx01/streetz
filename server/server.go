@@ -20,17 +20,16 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/Autumn-27/artex/agent"
-	"github.com/Autumn-27/artex/db"
-	"github.com/Autumn-27/artex/intercept"
-	"github.com/Autumn-27/artex/intercept/jev"
-	"github.com/Autumn-27/artex/llmpool"
-	"github.com/Autumn-27/artex/llmrec"
-	"github.com/Autumn-27/artex/report"
-	"github.com/Autumn-27/artex/traffic"
 	"github.com/Autumn-27/norma/llm"
 	actool "github.com/Autumn-27/norma/tool"
 	"github.com/Autumn-27/norma/transcript"
+	"streetz/agent"
+	"streetz/db"
+	"streetz/intercept"
+	"streetz/llmpool"
+	"streetz/llmrec"
+	"streetz/report"
+	"streetz/traffic"
 )
 
 var BuildVersion = "dev"
@@ -45,12 +44,18 @@ type Server struct {
 	lastCPUUse uint64
 	lastCPUAt  time.Time
 
-	skillDir  string
-	jwtKey    []byte
-	basicAuth basicAuthGate
+	skillDir     string
+	jwtKey       []byte
+	authVerMu    sync.RWMutex
+	authTokenVer string
+	loginLimit   *loginLimiter
+	basicAuth    basicAuthGate
 
 	mcpStoreOverride mcpStore
 	mcpCreateMu      sync.Mutex
+
+	shodanMu  sync.Mutex
+	shodanCli *shodanClient
 
 	concMu sync.Mutex
 
@@ -99,7 +104,6 @@ type Server struct {
 type provEntry struct {
 	prov llm.Provider
 	cfg  agent.Config
-	jev  bool
 }
 
 type triggeredRun struct {
@@ -119,7 +123,7 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 	if err != nil {
 		log.Fatalf("[auth] JWT key: %v", err)
 	}
-	s := &Server{m: m, engine: NewEngine(m), ctx: ctx, skillDir: skillDir, dataDir: dataDir, jwtKey: key, chatBusy: map[string]bool{},
+	s := &Server{m: m, engine: NewEngine(m), ctx: ctx, skillDir: skillDir, dataDir: dataDir, jwtKey: key, loginLimit: newLoginLimiter(), chatBusy: map[string]bool{},
 		chatCancel: map[string]context.CancelCauseFunc{}, triggerQ: map[string][]triggeredRun{},
 		triggerActive: map[string]int{}, triggerCfg: map[string]triggerBehavior{}, proxyPoolWake: make(chan struct{}, 1), proxyPoolProbeSem: make(chan struct{}, proxyPoolMaxProbeConcurrency),
 		profChatAgents: map[int64]*agent.ChatAgent{},
@@ -128,6 +132,7 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 	m.SetTaskControlMutex(&s.concMu)
 	s.initSideQuestions()
 	if m.pg != nil {
+		s.loadTokenVersion()
 		if err := s.basicAuth.load(m.pg); err != nil {
 			log.Fatalf("[auth] load HTTP Basic Auth: %v", err)
 		}
@@ -304,9 +309,6 @@ func (s *Server) loadLLMConfig() (agent.Config, bool) {
 	if err != nil || p == nil {
 		return agent.Config{}, false
 	}
-	if p.Format == "jev" {
-		return agent.Config{}, false
-	}
 	cfg := agent.ConfigFrom(p.Format, p.Model, p.BaseURL, p.APIKey, p.Proxy)
 	cfg.RatePerSecond, cfg.RatePerMinute = p.RatePerSecond, p.RatePerMinute
 	cfg.ContextWindowK = p.ContextWindowK
@@ -326,9 +328,6 @@ func (s *Server) loadLLMConfig() (agent.Config, bool) {
 }
 
 func (s *Server) saveLLMConfig(cfg agent.Config) error {
-	if cfg.Jev || cfg.Provider() == "jev" {
-		return db.ErrJevProfileJudgeOnly
-	}
 	format := cfg.Provider()
 	var id int64
 	var priority int
@@ -394,9 +393,6 @@ func maxTokensResolver(cfg agent.Config) func() int {
 }
 
 func (s *Server) applyLLM(cfg agent.Config) error {
-	if cfg.Jev {
-		return fmt.Errorf("Jev System One can only be used as an Interception judgment model, not as a chat provider")
-	}
 	var prov llm.Provider
 	if active, _ := s.m.pg.ActiveProfile(); active != nil {
 		if activeCfg, ok := s.loadProfileConfig(active.ID); ok && activeCfg == cfg {
@@ -457,9 +453,6 @@ func (s *Server) profileConfig(p *db.LLMProfile) (agent.Config, bool) {
 	if p == nil {
 		return agent.Config{}, false
 	}
-	if p.Format == "jev" {
-		return agent.Config{}, false
-	}
 	cfg := agent.ConfigFrom(p.Format, p.Model, p.BaseURL, p.APIKey, p.Proxy)
 	cfg.RatePerSecond, cfg.RatePerMinute = p.RatePerSecond, p.RatePerMinute
 	cfg.ContextWindowK = p.ContextWindowK
@@ -512,10 +505,6 @@ func (s *Server) providerForProfile(id int64) (llm.Provider, agent.Config, bool)
 		s.provByProfile = make(map[int64]*provEntry)
 	}
 	if e := s.provByProfile[id]; e != nil {
-		if e.jev {
-			s.provCacheMu.Unlock()
-			return nil, agent.Config{}, false
-		}
 		s.provCacheMu.Unlock()
 		return e.prov, e.cfg, true
 	}
@@ -523,17 +512,6 @@ func (s *Server) providerForProfile(id int64) (llm.Provider, agent.Config, bool)
 	s.provCacheMu.Unlock()
 	profile, err := s.m.pg.ProfileByID(id)
 	if err != nil || profile == nil {
-		return nil, agent.Config{}, false
-	}
-	if profile.Format == "jev" {
-		s.provCacheMu.Lock()
-		if generation == s.provCacheGen {
-			if s.provByProfile == nil {
-				s.provByProfile = map[int64]*provEntry{}
-			}
-			s.provByProfile[id] = &provEntry{jev: true}
-		}
-		s.provCacheMu.Unlock()
 		return nil, agent.Config{}, false
 	}
 	cfg, ok := s.profileConfig(profile)
@@ -546,10 +524,6 @@ func (s *Server) providerForProfile(id int64) (llm.Provider, agent.Config, bool)
 		return s.providerForProfile(id)
 	}
 	if e := s.provByProfile[id]; e != nil {
-		if e.jev {
-			s.provCacheMu.Unlock()
-			return nil, agent.Config{}, false
-		}
 		s.provCacheMu.Unlock()
 		return e.prov, e.cfg, true
 	}
@@ -563,7 +537,7 @@ func (s *Server) providerForProfile(id int64) (llm.Provider, agent.Config, bool)
 		prov = llmrec.Wrap(prov, s.m.PG(), cfg.Model, profile.Name, cfg.ThinkingType, cfg.ReasoningEffort, s.m.LLMRecordEnabled)
 		prov = bindSideProvider(prov, cfg, id, profile.Name)
 	}
-	s.provByProfile[id] = &provEntry{prov: prov, cfg: cfg, jev: false}
+	s.provByProfile[id] = &provEntry{prov: prov, cfg: cfg}
 	log.Printf("[engine] built provider for LLM profile %d (%s / %s)", id, cfg.Provider(), cfg.Model)
 	s.provCacheMu.Unlock()
 	return prov, cfg, true
@@ -776,6 +750,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/exploration/finding-cases/{id}/members", s.getFindingCaseMembers)
 	mux.HandleFunc("DELETE /api/exploration/finding-cases/{id}/members/{fid}", s.removeFindingCaseMember)
 	mux.HandleFunc("PUT /api/exploration/finding-cases/{id}/report", s.updateCaseReport)
+	mux.HandleFunc("GET /api/exploration/finding-cases/{id}/retests", s.listFindingCaseRetests)
+	mux.HandleFunc("POST /api/exploration/finding-cases/{id}/retests", s.startFindingCaseRetest)
 	mux.HandleFunc("GET /api/exploration/finding-case-suggestions", s.caseSuggestions)
 	mux.HandleFunc("POST /api/exploration/finding-case-suggestions/{id}", s.resolveCaseSuggestion)
 	mux.HandleFunc("POST /api/exploration/finding-case-review", s.reviewFindingCases)
@@ -852,6 +828,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/notify/deliveries", s.notifyListDeliveries)
 	mux.HandleFunc("POST /api/notify/deliveries/{id}/retry", s.notifyRetryDelivery)
 	mux.HandleFunc("POST /api/settings/web-search/test", s.testWebSearch)
+	mux.HandleFunc("POST /api/settings/shodan/test", s.testShodan)
 	mux.HandleFunc("POST /api/settings/proxy/test", s.testEgressProxy)
 	mux.HandleFunc("GET /api/settings/proxy-pool", s.getProxyPool)
 	mux.HandleFunc("POST /api/settings/proxy-pool/import", s.importProxyPool)
@@ -861,6 +838,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/settings/proxy-pool/test-all", s.testAllProxyPool)
 	mux.HandleFunc("POST /api/settings/proxy-pool/{id}/activate", s.activateProxyPool)
 	mux.HandleFunc("POST /api/tasks/{id}/proxy/test", s.testTaskProxy)
+	mux.HandleFunc("POST /api/targets/check", s.checkTarget)
 	mux.HandleFunc("GET /api/report", s.getReport)
 	mux.HandleFunc("GET /api/chat/mentions", s.searchChatMentions)
 	mux.HandleFunc("POST /api/chat", s.chat)
@@ -1062,8 +1040,10 @@ func (s *Server) stats(w http.ResponseWriter, r *http.Request) {
 	}
 	out["engine_mode"] = engineMode
 
+	_, activeDescription := splitTargetLine(t.Description)
+	_, activeGoal := splitTargetLine(t.Goal)
 	out["active_task"] = map[string]any{
-		"id": t.ID, "description": t.Description, "goal": t.Goal,
+		"id": t.ID, "description": activeDescription, "goal": activeGoal,
 		"running":       running,
 		"paused":        paused,
 		"engine_mode":   engineMode,
@@ -1091,25 +1071,28 @@ func (s *Server) listTasks(w http.ResponseWriter, r *http.Request) {
 		dto := taskDTO(t, s.resolvedTaskStatus(t))
 		dto.WorkerActualCount, dto.WorkerTargetCount = s.engine.WorkerCounts(t)
 		applyTaskArchiveBlocker(&dto, archiveBlockers)
-		metric := metrics[t.ExpID]
-		dto.Tokens = tokenTotalDTO(metric.Tokens)
-		dto.LastActivity = metric.LastActivity
-		if live := s.engine.LastActivity(t.ID); live > dto.LastActivity {
-			dto.LastActivity = live
-		}
-		dto.GoalsTotal = metric.Goals.Total
-		dto.GoalsMet = metric.Goals.Met
-		dto.InFlight = metric.RunningIntents
-		dto.DistinctFindings = distinct[t.ID]
-		dto.Findings = FindingSeverityDTO{
-			Critical: metric.Findings.Critical,
-			High:     metric.Findings.High,
-			Medium:   metric.Findings.Medium,
-			Low:      metric.Findings.Low,
-		}
+		s.applyTaskMetrics(&dto, t, metrics[t.ExpID], distinct[t.ID])
 		dtos = append(dtos, dto)
 	}
 	writeJSON(w, 200, map[string]any{"tasks": dtos, "active": active})
+}
+
+func (s *Server) applyTaskMetrics(dto *TaskDTO, t *Task, metric db.TaskListMetrics, distinct *db.FindingDistinctStats) {
+	dto.Tokens = tokenTotalDTO(metric.Tokens)
+	dto.LastActivity = metric.LastActivity
+	if live := s.engine.LastActivity(t.ID); live > dto.LastActivity {
+		dto.LastActivity = live
+	}
+	dto.GoalsTotal = metric.Goals.Total
+	dto.GoalsMet = metric.Goals.Met
+	dto.InFlight = metric.RunningIntents
+	dto.DistinctFindings = distinct
+	dto.Findings = FindingSeverityDTO{
+		Critical: metric.Findings.Critical,
+		High:     metric.Findings.High,
+		Medium:   metric.Findings.Medium,
+		Low:      metric.Findings.Low,
+	}
 }
 
 func (s *Server) resolvedTaskStatus(t *Task) string {
@@ -1426,45 +1409,6 @@ func (s *Server) testLLM(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, err.Error())
 		return
 	}
-	if strings.TrimSpace(req.Provider) == "jev" {
-		apiKey := strings.TrimSpace(req.APIKey)
-		baseURL, model := strings.TrimSpace(req.BaseURL), strings.TrimSpace(req.Model)
-		if req.ProfileID != nil {
-			if p, err := s.m.pg.ProfileByID(*req.ProfileID); err == nil && p != nil {
-				if apiKey == "" {
-					apiKey = p.APIKey
-				}
-				if baseURL == "" {
-					baseURL = p.BaseURL
-				}
-				if model == "" {
-					model = p.Model
-				}
-			}
-		}
-		if apiKey == "" {
-			writeJSON(w, 200, map[string]any{"ok": false, "error": "API Key not provided"})
-			return
-		}
-		if model == "" {
-			model = jev.DefaultModel
-		}
-		proxy := strings.TrimSpace(req.Proxy)
-		if proxy == "" && req.ProfileID != nil {
-			if p, err := s.m.pg.ProfileByID(*req.ProfileID); err == nil && p != nil {
-				proxy = p.Proxy
-			}
-		}
-		testCtx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
-		defer cancel()
-		lat, reply, err := (jev.Config{BaseURL: baseURL, APIKey: apiKey, Model: model, Proxy: proxy}).TestConnection(testCtx)
-		if err != nil {
-			writeJSON(w, 200, map[string]any{"ok": false, "error": err.Error()})
-			return
-		}
-		writeJSON(w, 200, map[string]any{"ok": true, "latency_ms": lat.Milliseconds(), "model": model, "reply": truncateReply(reply)})
-		return
-	}
 	cfg := agent.ConfigFrom(req.Provider, req.Model, req.BaseURL, req.APIKey, req.Proxy)
 	cfg.ThinkingType = req.ThinkingType
 	cfg.ReasoningEffort = req.ReasoningEffort
@@ -1649,9 +1593,6 @@ func (s *Server) validateTaskProfileIDs(ids []int64) error {
 			return fmt.Errorf("Invalid or duplicate LLM configuration ID")
 		}
 		seen[id] = true
-		if p, err := s.m.pg.ProfileByID(id); err == nil && p != nil && p.Format == "jev" {
-			return db.ErrJevProfileJudgeOnly
-		}
 		if _, ok := s.loadProfileConfig(id); !ok {
 			return fmt.Errorf("LLM profile #%d does not exist or has no API Key configured", id)
 		}
@@ -1702,21 +1643,59 @@ func (s *Server) updateTaskLLMProfiles(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, result)
 }
 
+const addressPattern = `\b(?:https?://[^\s"'<>]+|(?:\d{1,3}(?:\.\d{1,3}){3}|\[[0-9a-fA-F:.]+\]|(?:[a-zA-Z0-9-]+\.)+[a-zA-Z]{2,}|host\.docker\.internal|localhost)(?::\d{1,5})?)`
+
 var (
-	reURL    = regexp.MustCompile(`https?://[^\s'"]+`)
-	reIPPort = regexp.MustCompile(`\b((?:\d{1,3}\.){3}\d{1,3})(?::(\d{1,5}))?`)
-	reDomain = regexp.MustCompile(`\b((?:[a-zA-Z0-9-]+\.)+[a-zA-Z]{2,})(?::(\d{1,5}))?`)
+	reURL           = regexp.MustCompile(`https?://[^\s'"]+`)
+	reIPPort        = regexp.MustCompile(`\b((?:\d{1,3}\.){3}\d{1,3})(?::(\d{1,5}))?`)
+	reDomain        = regexp.MustCompile(`\b((?:[a-zA-Z0-9-]+\.)+[a-zA-Z]{2,})(?::(\d{1,5}))?`)
+	reTargetHead    = regexp.MustCompile(`(?i)^\s*Targets?\s*:\s*([^\n]*)(?:\n+|$)`)
+	reListSeparator = regexp.MustCompile(`^[\s,;/|]*(?:(?i:and|or|plus)[\s,;/|]*)*`)
+	reAddressHead   = regexp.MustCompile(`^` + addressPattern)
+	reHostName      = regexp.MustCompile(`^[a-zA-Z0-9](?:[a-zA-Z0-9.-]*[a-zA-Z0-9])?$`)
 )
+
+const addressPunctuation = ".,;:!?)]}>'\""
+
+func leadingAddresses(text string) []string {
+	var found []string
+	for rest := text; rest != ""; {
+		rest = rest[reListSeparator.FindStringIndex(rest)[1]:]
+		loc := reAddressHead.FindStringIndex(rest)
+		if loc == nil {
+			return found
+		}
+		raw, next := rest[loc[0]:loc[1]], byte(0)
+		if loc[1] < len(rest) {
+			next = rest[loc[1]]
+		}
+		rest = rest[loc[1]:]
+		if isWordByte(next) {
+			continue
+		}
+		found = append(found, strings.TrimRight(raw, addressPunctuation))
+	}
+	return found
+}
+
+func isWordByte(b byte) bool {
+	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_' || b == '-'
+}
 
 func parseTarget(text string) (scheme, host string, port int, ok bool) {
 	text = strings.TrimSpace(text)
-	if m := reURL.FindString(text); m != "" {
-		if u, err := url.Parse(m); err == nil && u.Hostname() != "" {
-			scheme = strings.ToLower(u.Scheme)
-			host = strings.ToLower(u.Hostname())
-			port = portOr(u.Port(), defaultPort(scheme))
-			return scheme, host, port, true
+	if listed, _ := splitTargetLine(text); listed != "" {
+		if first := leadingAddresses(listed); len(first) > 0 {
+			if scheme, host, port, ok = parseAddress(first[0]); ok {
+				return scheme, host, port, true
+			}
 		}
+	}
+	if scheme, host, port, ok = parseURLTarget(text); ok {
+		return scheme, host, port, true
+	}
+	if reURL.MatchString(text) {
+		return "", "", 0, false
 	}
 	if m := reIPPort.FindStringSubmatch(text); m != nil {
 		host = m[1]
@@ -1730,6 +1709,80 @@ func parseTarget(text string) (scheme, host string, port int, ok bool) {
 		}
 		port = portOr(m[2], 443)
 		return schemeForPort(port), host, port, true
+	}
+	return "", "", 0, false
+}
+
+func splitTargetLine(text string) (listed, body string) {
+	m := reTargetHead.FindStringSubmatchIndex(text)
+	if m == nil {
+		return "", strings.TrimSpace(text)
+	}
+	return strings.TrimSpace(text[m[2]:m[3]]), strings.TrimSpace(text[m[1]:])
+}
+
+func parseAddress(raw string) (scheme, host string, port int, ok bool) {
+	raw = strings.TrimRight(strings.TrimSpace(raw), addressPunctuation)
+	if strings.Contains(raw, "://") {
+		u, err := url.Parse(raw)
+		if err != nil || u.Hostname() == "" {
+			return "", "", 0, false
+		}
+		scheme = strings.ToLower(u.Scheme)
+		if scheme != "http" && scheme != "https" {
+			return "", "", 0, false
+		}
+		return scheme, strings.ToLower(u.Hostname()), portOr(u.Port(), defaultPort(scheme)), true
+	}
+	if h, p, err := net.SplitHostPort(raw); err == nil {
+		host = strings.ToLower(strings.Trim(h, "[]"))
+		if !reHostName.MatchString(host) && net.ParseIP(host) == nil {
+			return "", "", 0, false
+		}
+		port = portOr(p, 80)
+		return schemeForPort(port), host, port, true
+	}
+	host = strings.ToLower(raw)
+	if net.ParseIP(host) != nil {
+		return "http", host, 80, true
+	}
+	if !reHostName.MatchString(host) || !strings.Contains(host, ".") {
+		return "", "", 0, false
+	}
+	return "https", host, 443, true
+}
+
+func taskTargets(description, goal string) []string {
+	found := []string{}
+	for _, text := range []string{description, goal} {
+		if listed, _ := splitTargetLine(text); listed != "" {
+			if found := leadingAddresses(listed); len(found) > 0 {
+				return found
+			}
+		}
+	}
+	if scheme, host, port, ok := parseTarget(description + " " + goal); ok {
+		return append(found, serviceURL(scheme, host, port))
+	}
+	return found
+}
+
+func serviceURL(scheme, host string, port int) string {
+	u := scheme + "://" + host
+	if !(scheme == "https" && port == 443) && !(scheme == "http" && port == 80) {
+		u += ":" + strconv.Itoa(port)
+	}
+	return u
+}
+
+func parseURLTarget(text string) (scheme, host string, port int, ok bool) {
+	for _, raw := range reURL.FindAllString(text, -1) {
+		u, err := url.Parse(strings.TrimRight(raw, addressPunctuation))
+		if err == nil && u.Hostname() != "" {
+			scheme = strings.ToLower(u.Scheme)
+			host = strings.ToLower(u.Hostname())
+			return scheme, host, portOr(u.Port(), defaultPort(scheme)), true
+		}
 	}
 	return "", "", 0, false
 }
@@ -1777,10 +1830,7 @@ func (s *Server) seed(t *Task, text string) {
 		return
 	}
 
-	u := scheme + "://" + host
-	if !(scheme == "https" && port == 443) && !(scheme == "http" && port == 80) {
-		u += ":" + strconv.Itoa(port)
-	}
+	u := serviceURL(scheme, host, port)
 	var rootID int64
 	if as := s.m.Assets(); as != nil {
 		taskID, _ := strconv.ParseInt(t.ID, 10, 64)
@@ -1804,7 +1854,9 @@ func (s *Server) seed(t *Task, text string) {
 }
 
 func (s *Server) seedFirstIntent(t *Task) {
-	summary := fmt.Sprintf("Complete Task Goal: %s (Task: %s)", t.Goal, t.Description)
+	_, goal := splitTargetLine(t.Goal)
+	_, description := splitTargetLine(t.Description)
+	summary := fmt.Sprintf("Complete Task Goal: %s (Task: %s)", goal, description)
 	id, err := t.Store.AddIntent(map[string]any{"summary": summary}, 8, nil, "seed")
 	if err != nil {
 		log.Printf("[seed] task %s: failed to dispatch seed Intent: %v", t.ID, err)
@@ -1824,6 +1876,9 @@ func (s *Server) getTask(w http.ResponseWriter, r *http.Request) {
 	}
 	dto := taskDTO(t, s.resolvedTaskStatus(t))
 	dto.WorkerActualCount, dto.WorkerTargetCount = s.engine.WorkerCounts(t)
+	metrics, _ := s.m.PG().TaskListMetricsAll(t.ID)
+	distinct, _ := s.m.pg.DistinctFindingStatsByTask(t.ID)
+	s.applyTaskMetrics(&dto, t, metrics[t.ExpID], distinct[t.ID])
 	archiveBlockers, _ := s.m.PG().TaskArchiveBlockers()
 	applyTaskArchiveBlocker(&dto, archiveBlockers)
 	writeJSON(w, 200, dto)
@@ -2216,7 +2271,7 @@ func (s *Server) findingsExport(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	stage, err := os.MkdirTemp("", "artex-finding-export-")
+	stage, err := os.MkdirTemp("", "streetz-finding-export-")
 	if err != nil {
 		writeErr(w, 500, err.Error())
 		return
@@ -2876,6 +2931,24 @@ func (s *Server) activity(w http.ResponseWriter, r *http.Request) {
 	}
 	since := int64(atoiDefault(r.URL.Query().Get("since"), 0))
 	limit := atoiDefault(r.URL.Query().Get("limit"), 300)
+	if latest := atoiDefault(r.URL.Query().Get("latest"), 0); latest > 0 {
+		if latest > 500 {
+			latest = 500
+		}
+		items, err := t.Store.ActivityLatest(latest)
+		if err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+		cursor := int64(0)
+		for _, item := range items {
+			if item.ID > cursor {
+				cursor = item.ID
+			}
+		}
+		writeJSON(w, 200, map[string]any{"items": activityDTOs(items), "cursor": cursor})
+		return
+	}
 	var intentPtr *int64
 	if iv := r.URL.Query().Get("intent"); iv != "" {
 		if n, err := strconv.ParseInt(iv, 10, 64); err == nil {
@@ -3504,6 +3577,7 @@ func (s *Server) settingsPayload() map[string]any {
 		"brave_key_set":                        strings.TrimSpace(braveKey) != "",
 		"tavily_key_set":                       strings.TrimSpace(tavilyKey) != "",
 		"deepseek_search_key_set":              s.m.deepSeekSearchKey() != "",
+		"shodan_key_set":                       s.shodanAPIKey() != "",
 		"web_search_proxy":                     maskSecrets(proxy),
 		"global_proxy":                         maskSecrets(s.m.GlobalProxy()),
 		"proxy_pool":                           func() []ProxyPoolEntry { e, _, _ := s.m.ProxyPoolSnapshot(); return e }(),
@@ -3590,6 +3664,7 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 		BraveKey                 *string       `json:"brave_search_api_key"`
 		TavilyKey                *string       `json:"tavily_search_api_key"`
 		DeepSeekSearchKey        *string       `json:"deepseek_search_api_key"`
+		ShodanKey                *string       `json:"shodan_api_key"`
 		WebSearchProxy           *string       `json:"web_search_proxy"`
 		GlobalProxy              *string       `json:"global_proxy"`
 		ProxyRotateTimed         *bool         `json:"proxy_rotate_timed_enabled"`
@@ -3892,6 +3967,16 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		changed = true
+	}
+	if req.ShodanKey != nil {
+		if strings.Contains(*req.ShodanKey, "***") {
+			*req.ShodanKey = s.shodanAPIKey()
+		}
+		if err := s.m.pg.SetSetting(settingShodanKey, strings.TrimSpace(*req.ShodanKey)); err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+		s.shodan().forget()
 	}
 	if changed {
 		s.cfgMu.Lock()

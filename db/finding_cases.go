@@ -560,7 +560,7 @@ func (d *DB) SuggestFindingCase(ctx context.Context, taskID int64, findingIDs []
 			return err
 		}
 		if len(blocked) > 0 {
-			return fmt.Errorf("Merging these records was manually rejected: %s; remove one side and resubmit", strings.Join(blocked, ","))
+			return fmt.Errorf("Merging these records was manually rejected: %s; remove one side and resubmit", strings.Join(blocked, ", "))
 		}
 
 		type pendingGroup struct {
@@ -872,15 +872,21 @@ func (d *DB) FindingCaseCandidates(fid int64, page, size int, scope ...[]int64) 
 	return out, total, strongTotal, rows.Err()
 }
 
-func (d *DB) DistinctFindingStatsByTask() (map[string]*FindingDistinctStats, error) {
+func (d *DB) DistinctFindingStatsByTask(taskIDs ...string) (map[string]*FindingDistinctStats, error) {
+	filter := ""
+	var args []any
+	if len(taskIDs) > 0 && strings.TrimSpace(taskIDs[0]) != "" {
+		filter = " AND f.task_id=$1"
+		args = append(args, taskIDs[0])
+	}
 	rows, err := d.Query(`WITH observations AS (
         SELECT f.task_id,CASE WHEN m.case_id IS NULL THEN 'f:'||f.id ELSE 'c:'||m.case_id END entity,
         CASE WHEN m.case_id IS NULL THEN f.severity ELSE c.severity END severity
-        FROM findings f LEFT JOIN finding_case_members m ON m.finding_id=f.id LEFT JOIN finding_cases c ON c.id=m.case_id WHERE f.task_id IS NOT NULL)
+        FROM findings f LEFT JOIN finding_case_members m ON m.finding_id=f.id LEFT JOIN finding_cases c ON c.id=m.case_id WHERE f.task_id IS NOT NULL`+filter+`)
         SELECT task_id,count(DISTINCT entity),count(*),
           count(DISTINCT entity) FILTER(WHERE severity='critical'),count(DISTINCT entity) FILTER(WHERE severity='high'),
           count(DISTINCT entity) FILTER(WHERE severity='medium'),count(DISTINCT entity) FILTER(WHERE severity='low'),
-          count(DISTINCT entity) FILTER(WHERE severity='') FROM observations GROUP BY task_id`)
+          count(DISTINCT entity) FILTER(WHERE severity='') FROM observations GROUP BY task_id`, args...)
 	if err != nil {
 		return nil, err
 	}

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Autumn-27/artex/llmrec"
+	"streetz/llmrec"
 )
 
 func TestRoundTripCapturesRawBodies(t *testing.T) {

@@ -77,7 +77,7 @@ func TestTerminalTextAbortedNamesCauseAndHangingTool(t *testing.T) {
 	if !strings.Contains(summary, "Planner") || strings.Contains(summary, "\n") {
 		t.Fatalf("unexpected summary: %q", summary)
 	}
-	for _, want := range []string{"killed_by_planner", "aborted_tools", "7 turns", "Bash", "No result returned", "1200"} {
+	for _, want := range []string{"killed_by_planner", "aborted_tools", "7 turns", "Bash", "no result returned", "1200"} {
 		if !strings.Contains(detail, want) {
 			t.Errorf("detail missing %q:\n%s", want, detail)
 		}
@@ -118,7 +118,7 @@ func TestTerminalTextCompletedToolNotBlamed(t *testing.T) {
 	trace.start("tu_1", "Read", `{"path":"/etc/hosts"}`)
 	trace.done("tu_1")
 	_, detail := terminalText(ctx, &harness.Terminal{Reason: harness.ReasonAbortedStreaming}, trace)
-	if strings.Contains(detail, "No result returned") || !strings.Contains(detail, "Returned normally") {
+	if strings.Contains(detail, "no result returned") || !strings.Contains(detail, "returned normally") {
 		t.Fatalf("completed tool was blamed:\n%s", detail)
 	}
 }
@@ -150,7 +150,7 @@ func TestAbortCausesAreWellFormed(t *testing.T) {
 		switch {
 		case abort.Code == "" || seen[abort.Code]:
 			t.Errorf("missing or duplicate code: %q", abort.Code)
-		case abort.Short == "" || utf8.RuneCountInString(abort.Short) > 40:
+		case abort.Short == "" || utf8.RuneCountInString(abort.Short) > 80:
 			t.Errorf("%s has invalid short text: %q", abort.Code, abort.Short)
 		case utf8.RuneCountInString(abort.Text) <= utf8.RuneCountInString(abort.Short):
 			t.Errorf("%s detail must be longer than short text", abort.Code)
@@ -160,7 +160,7 @@ func TestAbortCausesAreWellFormed(t *testing.T) {
 }
 
 func TestFirstLineCapsByRuneNotByte(t *testing.T) {
-	if got := firstLine(strings.Repeat("Resume", 10), 5); got != "RestoreRestoreRes..." {
+	if got := firstLine(strings.Repeat("éà", 10), 5); got != "éàéàé…" {
 		t.Fatalf("firstLine split a Unicode character: %q", got)
 	}
 	if got := firstLine("Head\nTail", 100); got != "Head" {

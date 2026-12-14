@@ -8,11 +8,11 @@ import (
 )
 
 func TestTaskAndTemplateRemarkLimitIsShared(t *testing.T) {
-	boundary := strings.Repeat("boundary", MaxTaskRemarkRunes)
+	boundary := strings.Repeat("é", MaxTaskRemarkRunes)
 	if _, _, err := normalizeTaskTemplateInput(TaskTemplateInput{Name: "n", Description: "d", Goal: "g", Remark: boundary}); err != nil {
 		t.Fatalf("boundary remark rejected: %v", err)
 	}
-	if _, _, err := normalizeTaskTemplateInput(TaskTemplateInput{Name: "n", Description: "d", Goal: "g", Remark: boundary + "boundary"}); err == nil {
+	if _, _, err := normalizeTaskTemplateInput(TaskTemplateInput{Name: "n", Description: "d", Goal: "g", Remark: boundary + "é"}); err == nil {
 		t.Fatal("oversized template remark accepted")
 	}
 }
@@ -37,7 +37,7 @@ func TestTaskOptionsPersistAndValidateLimits(t *testing.T) {
 	defer d.Close()
 
 	if _, err := d.CreateTaskWithOptions("oversized remark", "goal", TaskCreateOptions{
-		Remark: strings.Repeat("boundary", MaxTaskRemarkRunes+1),
+		Remark: strings.Repeat("é", MaxTaskRemarkRunes+1),
 	}); err == nil {
 		t.Fatal("2001-rune task remark accepted")
 	}
@@ -47,7 +47,7 @@ func TestTaskOptionsPersistAndValidateLimits(t *testing.T) {
 		t.Fatal("51-worker task accepted")
 	}
 
-	remark := strings.Repeat("boundary", MaxTaskRemarkRunes)
+	remark := strings.Repeat("é", MaxTaskRemarkRunes)
 	task, err := d.CreateTaskWithOptions("task options boundary", "goal", TaskCreateOptions{
 		Remark: remark, WorkerCount: MaxTaskWorkerCount,
 	})

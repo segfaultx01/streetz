@@ -6,12 +6,12 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
-	pgdb "github.com/Autumn-27/artex/db"
 	"io"
 	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
+	pgdb "streetz/db"
 	"strings"
 	"testing"
 	"time"
@@ -53,11 +53,11 @@ func TestBackupExportRestoreRoundTrip(t *testing.T) {
 		t.Skipf("no database config (%v)", err)
 	}
 	suffix := fmt.Sprintf("%d", time.Now().UnixNano())
-	sourceDSN := scratchDSN(t, base, "artex_backup_src_"+suffix)
-	targetDSN := scratchDSN(t, base, "artex_backup_dst_"+suffix)
+	sourceDSN := scratchDSN(t, base, "streetz_backup_src_"+suffix)
+	targetDSN := scratchDSN(t, base, "streetz_backup_dst_"+suffix)
 
 	sourceDir, sourceSkills := t.TempDir(), t.TempDir()
-	t.Setenv("ARTEX_PG_DSN", sourceDSN)
+	t.Setenv("STREETZ_PG_DSN", sourceDSN)
 	source, err := NewManager(sourceDir, "127.0.0.1:0")
 	if err != nil {
 		t.Skipf("postgres unavailable (%v)", err)
@@ -84,8 +84,8 @@ func TestBackupExportRestoreRoundTrip(t *testing.T) {
 	for _, method := range []string{"HEAD", "GET"} {
 		blocked := httptest.NewRecorder()
 		exporter.backupExport(blocked, httptest.NewRequest(method, "/api/system/backup/export", nil))
-		if blocked.Code != 409 || blocked.Header().Get("X-Artex-Error-Code") != "backup_active_tasks" {
-			t.Fatalf("%s with active task: status=%d header=%q body=%s", method, blocked.Code, blocked.Header().Get("X-Artex-Error-Code"), blocked.Body.String())
+		if blocked.Code != 409 || blocked.Header().Get("X-Streetz-Error-Code") != "backup_active_tasks" {
+			t.Fatalf("%s with active task: status=%d header=%q body=%s", method, blocked.Code, blocked.Header().Get("X-Streetz-Error-Code"), blocked.Body.String())
 		}
 	}
 	if _, err := source.pg.Exec(`UPDATE tasks SET paused=true, pause_reason='paused_by_user' WHERE id=$1`, task.ID); err != nil {
@@ -104,7 +104,7 @@ func TestBackupExportRestoreRoundTrip(t *testing.T) {
 	}
 
 	targetDir, targetSkills := t.TempDir(), t.TempDir()
-	t.Setenv("ARTEX_PG_DSN", targetDSN)
+	t.Setenv("STREETZ_PG_DSN", targetDSN)
 	target, err := NewManager(targetDir, "")
 	if err != nil {
 		t.Fatal(err)
@@ -266,8 +266,8 @@ func TestBackupRestoreWindowsPathsAndPausesUnpausedTasks(t *testing.T) {
 		t.Skipf("no database config (%v)", err)
 	}
 	suffix := fmt.Sprintf("%d", time.Now().UnixNano())
-	srcDSN := scratchDSN(t, base, "artex_backup_win_src_"+suffix)
-	dstDSN := scratchDSN(t, base, "artex_backup_win_dst_"+suffix)
+	srcDSN := scratchDSN(t, base, "streetz_backup_win_src_"+suffix)
+	dstDSN := scratchDSN(t, base, "streetz_backup_win_dst_"+suffix)
 
 	src, err := pgdb.Open(srcDSN)
 	if err != nil {
@@ -299,8 +299,8 @@ func TestBackupRestoreWindowsPathsAndPausesUnpausedTasks(t *testing.T) {
 		id   int64
 		path string
 	}{
-		{activeTask.ID, `C:\artex\data\archives\tasks\win-1.tar.zst`},
-		{doneTask.ID, `C:\artex\data-old\archives\tasks\prefix-collision.tar.zst`},
+		{activeTask.ID, `C:\streetz\data\archives\tasks\win-1.tar.zst`},
+		{doneTask.ID, `C:\streetz\data-old\archives\tasks\prefix-collision.tar.zst`},
 		{otherTask.ID, `/app/data/archives/tasks/already-linux.tar.zst`},
 	} {
 		if _, err := src.Exec(`INSERT INTO task_archives(task_id, state, archive_path) VALUES ($1, 'ready', $2)`, row.id, row.path); err != nil {
@@ -332,7 +332,7 @@ func TestBackupRestoreWindowsPathsAndPausesUnpausedTasks(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer dst.Close()
-	move := pgdb.PathPrefixMove{From: `C:\artex\data`, FromSeparator: `\`, To: `/app/data`, ToSeparator: `/`}
+	move := pgdb.PathPrefixMove{From: `C:\streetz\data`, FromSeparator: `\`, To: `/app/data`, ToSeparator: `/`}
 	if err := dst.RestoreTables(context.Background(), dumped, move); err != nil {
 		t.Fatal(err)
 	}
@@ -354,7 +354,7 @@ func TestBackupRestoreWindowsPathsAndPausesUnpausedTasks(t *testing.T) {
 	}
 	for id, want := range map[int64]string{
 		activeTask.ID: `/app/data/archives/tasks/win-1.tar.zst`,
-		doneTask.ID:   `C:\artex\data-old\archives\tasks\prefix-collision.tar.zst`,
+		doneTask.ID:   `C:\streetz\data-old\archives\tasks\prefix-collision.tar.zst`,
 		otherTask.ID:  `/app/data/archives/tasks/already-linux.tar.zst`,
 	} {
 		var got string

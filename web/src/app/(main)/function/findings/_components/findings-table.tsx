@@ -10,7 +10,7 @@ import {
   FlaskConicalIcon,
   FolderIcon,
   FolderOpenIcon,
-  RotateCcwIcon,
+  PlayIcon,
   ShieldAlertIcon,
   StickyNoteIcon,
   Trash2Icon,
@@ -41,6 +41,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Spinner } from "@/components/ui/spinner";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { type UITranslate, useUITranslation } from "@/i18n/use-ui-translation";
+import { caseTopSeverity, type ReproSubject, reproButtonVariant } from "@/lib/retest";
 import { statusMeta } from "@/lib/status";
 import type {
   ActiveFindingRetest,
@@ -120,7 +121,7 @@ interface FindingsTableProps {
   saving: boolean;
   onSave: (finding: Finding) => void;
   onStatusChange: (finding: Finding, next: FindingStatus) => void;
-  onRetest: (finding: Finding) => void;
+  onReproduce: (subject: ReproSubject) => void;
   activeRetests: Record<string, ActiveFindingRetest>;
   onDeepen: (finding: Finding) => void;
   onDelete: (finding: Finding) => void;
@@ -144,7 +145,7 @@ export function FindingsTable({
   saving,
   onSave,
   onStatusChange,
-  onRetest,
+  onReproduce,
   activeRetests,
   onDeepen,
   onDelete,
@@ -179,14 +180,14 @@ export function FindingsTable({
     saving,
     onSave,
     onStatusChange,
-    onRetest,
+    onReproduce,
     activeRetests,
     onDeepen,
     onDelete,
   };
 
   return (
-    <Table className="min-w-[60rem] table-fixed">
+    <Table className="min-w-[64rem] table-fixed">
       {hideHeader ? (
         <colgroup>
           <col className="w-8" />
@@ -197,7 +198,7 @@ export function FindingsTable({
           <col className="w-28" />
           <col className="w-32" />
           <col className="w-24" />
-          <col className="w-48" />
+          <col className="w-72" />
         </colgroup>
       ) : null}
       {!hideHeader ? (
@@ -217,7 +218,7 @@ export function FindingsTable({
             <TableHead className="w-28">{ui("screen.6320b4a8722a85")}</TableHead>
             <TableHead className="w-32">{ui("screen.9f232c4d19886f")}</TableHead>
             <TableHead className="w-24">{ui("screen.8b6ff498515bcc")}</TableHead>
-            <TableHead className="w-48">{ui("screen.ed31fbb483ee1b")}</TableHead>
+            <TableHead className="w-72">{ui("screen.ed31fbb483ee1b")}</TableHead>
           </TableRow>
         </TableHeader>
       ) : null}
@@ -229,6 +230,12 @@ export function FindingsTable({
           const rowKey = findingRowKey(f);
           const open = expandedKey === rowKey;
           const retest = f.finding_id ? activeRetests[f.finding_id] : undefined;
+          const reproduceVariant = retest ? "ghost" : reproButtonVariant(f.severity);
+          const reproduce = () =>
+            onReproduce({
+              findingId: f.finding_id ?? "",
+              findingName: f.name?.trim() || f.vulnclass || f.summary,
+            });
           return (
             <React.Fragment key={rowKey}>
               <TableRow
@@ -339,18 +346,15 @@ export function FindingsTable({
                 <TableCell className="text-xs text-muted-foreground tabular-nums">{fmtTime(f.ts, ui)}</TableCell>
                 <TableCell onClick={(e) => e.stopPropagation()}>
                   <div className="flex items-center gap-1">
-                    {retest ? (
-                      <Button asChild size="sm" variant="ghost">
-                        <Link href={`/chat?c=${retest.conversation_id}`} title={ui("screen.5a43849420b2d1")}>
-                          <Spinner data-icon="inline-start" />
-                          {ui("screen.9426ed1cf45977")}
-                        </Link>
-                      </Button>
-                    ) : null}
-                    {!retest && f.finding_id && !f.inherited ? (
-                      <Button size="sm" variant="ghost" onClick={() => onRetest(f)} title={ui("screen.1fa76681c39c38")}>
-                        <RotateCcwIcon data-icon="inline-start" />
-                        {ui("screen.d95315ddeb80c2")}
+                    {f.finding_id && !f.inherited ? (
+                      <Button
+                        size="sm"
+                        variant={reproduceVariant}
+                        onClick={reproduce}
+                        title={retest ? ui("repro.rowRunningHint") : ui("repro.actionHint")}
+                      >
+                        {retest ? <Spinner data-icon="inline-start" /> : <PlayIcon data-icon="inline-start" />}
+                        {retest ? ui("repro.rowRunning") : ui("repro.action")}
                       </Button>
                     ) : null}
                     {f.finding_id && f.task_id && (
@@ -634,9 +638,20 @@ function FindingFolderTableRows({
           {row.last_found_at ? fmtTime(row.last_found_at, ui) : "—"}
         </TableCell>
         <TableCell>
-          <Button asChild size="sm" variant="ghost">
-            <Link href={`/function/findings/case?id=${group.id}`}>{ui("screen.37707567ad4c9b")}</Link>
-          </Button>
+          <div className="flex items-center gap-1">
+            <Button
+              size="sm"
+              variant={reproButtonVariant(caseTopSeverity(group))}
+              onClick={() => shared.onReproduce({ caseId: group.id, title: group.title })}
+              title={ui("repro.caseActionHint")}
+            >
+              <PlayIcon data-icon="inline-start" />
+              {ui("repro.action")}
+            </Button>
+            <Button asChild size="sm" variant="ghost">
+              <Link href={`/function/findings/case?id=${group.id}`}>{ui("screen.37707567ad4c9b")}</Link>
+            </Button>
+          </div>
         </TableCell>
       </TableRow>
       {open ? (

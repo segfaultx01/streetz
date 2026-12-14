@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Autumn-27/artex/internal/httpidentity"
+	"streetz/internal/httpidentity"
 )
 
 const sumsAsset = "SHA256SUMS"
@@ -216,9 +216,9 @@ func get(ctx context.Context, c *http.Client, rawURL string) (io.ReadCloser, err
 }
 
 func extractBinary(zipPath, dst string) error {
-	want := "artex"
+	want := "streetz"
 	if runtime.GOOS == "windows" {
-		want = "artex.exe"
+		want = "streetz.exe"
 	}
 	zr, err := zip.OpenReader(zipPath)
 	if err != nil {
@@ -258,7 +258,7 @@ func extractBinary(zipPath, dst string) error {
 }
 
 func checkWritable(dir string) error {
-	probe, err := os.CreateTemp(dir, ".artex-update-probe-*")
+	probe, err := os.CreateTemp(dir, ".streetz-update-probe-*")
 	if err != nil {
 		return fmt.Errorf("application directory %s is not writable; cannot auto-update (check permissions or upgrade manually): %w", dir, err)
 	}

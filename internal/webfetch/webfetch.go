@@ -14,9 +14,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Autumn-27/artex/internal/httpidentity"
 	actool "github.com/Autumn-27/norma/tool"
 	"golang.org/x/net/html"
+	"streetz/internal/httpidentity"
 )
 
 func New(cfg actool.WebFetchConfig) actool.CoreTool {

@@ -32,7 +32,7 @@ Live model conversations, returned objects, engineering assertions, and raw Qwen
 | TypeScript and production build | Pass | `npx tsc --noEmit`, `npm run build` |
 | Biome on new frontend modules | Pass | `biome check`, 3 new modules |
 
-After configuring `ARTEX_PG_DSN` against a separate disposable database, the automated checks can be reproduced (do not point at a production database):
+After configuring `STREETZ_PG_DSN` against a separate disposable database, the automated checks can be reproduced (do not point at a production database):
 
 ```sh
 go test -race ./agent ./db ./server ./sidequestion ./llmrec ./llmpool \

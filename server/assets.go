@@ -9,7 +9,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/Autumn-27/artex/db"
+	"streetz/db"
 )
 
 type companyScopeInputs []db.ScopeInput

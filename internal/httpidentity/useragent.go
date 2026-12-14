@@ -33,7 +33,7 @@ var userAgents = [...]string{
 }
 
 func UserAgent() string {
-	value := strings.Trim(os.Getenv("ARTEX_HTTP_USER_AGENT"), " ")
+	value := strings.Trim(os.Getenv("STREETZ_HTTP_USER_AGENT"), " ")
 	for _, c := range value {
 		if c < 32 || c > 126 {
 			return randomUserAgent(rand.Reader)

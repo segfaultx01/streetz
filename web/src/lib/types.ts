@@ -1,4 +1,3 @@
-
 export type TaskStatus = "created" | "queued" | "running" | "paused" | "done" | "failed" | "timeout";
 export type EngineMode = "exploring" | "paused" | "stalled" | "idle";
 
@@ -13,6 +12,20 @@ export function parseWorkerCountInput(value: string): number | null {
   if (!Number.isFinite(parsed) || !Number.isInteger(parsed)) return null;
   if (parsed < 0 || parsed > MAX_TASK_WORKER_COUNT) return null;
   return parsed;
+}
+
+export interface TargetCheck {
+  address: string;
+  ok: boolean;
+  status?: number;
+  latency_ms?: number;
+  final_url?: string;
+  server?: string;
+  powered_by?: string;
+  title?: string;
+  tls_warning?: string;
+  tcp_open?: boolean;
+  error?: string;
 }
 
 export interface Task {
@@ -30,6 +43,7 @@ export interface Task {
   pinned_at?: string | null;
   description: string;
   goal: string;
+  targets?: string[];
   status: TaskStatus;
   no_result_seconds?: number;
   no_result_min_findings?: number;
@@ -760,9 +774,17 @@ export interface FindingRetest {
   conversation_id: number | null;
   status: "pending" | "running" | "completed" | "failed" | "stopped";
   verdict: "" | "reproduced" | "fixed" | "inconclusive";
+  mode: "retest" | "reproduce";
   notes: string;
   summary: string;
   evidence: string;
+  impact: string;
+  baseline: string;
+  caveats: string;
+  script_path: string;
+  command: string;
+  output: string;
+  script: string;
   error: string;
   created_at: string;
   started_at: string | null;
@@ -944,9 +966,11 @@ export interface Settings {
   brave_key_set: boolean;
   tavily_key_set: boolean;
   deepseek_search_key_set: boolean;
+  shodan_key_set?: boolean;
   brave_search_api_key?: string;
   tavily_search_api_key?: string;
   deepseek_search_api_key?: string;
+  shodan_api_key?: string;
   web_search_proxy?: string;
   global_proxy?: string;
   proxy_pool?: ProxyPoolEntry[];
@@ -1003,7 +1027,6 @@ export interface WorkerPool {
   profile_id: string;
   workers: number;
 }
-
 
 export interface NotificationFilter {
   min_severity?: string;
@@ -1071,7 +1094,7 @@ export interface NotificationDelivery {
 export interface LLMProfile {
   id: string;
   name: string;
-  format: "openai" | "anthropic" | "openai-responses" | "gemini" | "jev";
+  format: "openai" | "anthropic" | "openai-responses" | "gemini";
   base_url?: string;
   proxy?: string;
   model: string;
@@ -1353,7 +1376,6 @@ export interface JudgeConfig {
   ask_timeout_seconds: number;
   ask_timeout_action: "allow" | "deny";
   incomplete_script_action: "ask" | "model";
-  confidence_threshold: number;
 }
 
 export interface JudgeDayUsage {

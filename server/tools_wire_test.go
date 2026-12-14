@@ -3,11 +3,12 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"os/exec"
 	"testing"
 
-	"github.com/Autumn-27/artex/agent"
-	"github.com/Autumn-27/artex/db"
 	actool "github.com/Autumn-27/norma/tool"
+	"streetz/agent"
+	"streetz/db"
 )
 
 func names(tools []actool.CoreTool) map[string]actool.CoreTool {
@@ -32,6 +33,9 @@ func TestWireTools(t *testing.T) {
 	wireTools(pg, nil)
 	t.Cleanup(func() { agent.ToolResolve = nil })
 	t.Setenv("AGENT_CORE_DISABLE_INTERACTIVE_SHELL", "1")
+	priorLookup := toolBinaryLookup
+	toolBinaryLookup = func(string) (string, error) { return "", exec.ErrNotFound }
+	t.Cleanup(func() { toolBinaryLookup = priorLookup })
 
 	rf, err := pg.GetTool("record_fact")
 	if err != nil || rf == nil {

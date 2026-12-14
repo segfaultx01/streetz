@@ -18,11 +18,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Autumn-27/artex/db"
-	"github.com/Autumn-27/artex/internal/httpidentity"
-	"github.com/Autumn-27/artex/internal/toolguard"
 	"github.com/Autumn-27/norma/permission"
 	actool "github.com/Autumn-27/norma/tool"
+	"streetz/db"
+	"streetz/internal/httpidentity"
+	"streetz/internal/toolguard"
 )
 
 type customToolReq struct {
@@ -360,7 +360,7 @@ func execPython(ctx context.Context, interp, key, code string, params map[string
 	defer cancel()
 	c := exec.Command(interp, tmp)
 	c.Dir = workDir
-	c.Env = append(os.Environ(), sessionEnv...)
+	c.Env = append(toolguard.SanitizedEnv(), sessionEnv...)
 	for k, v := range params {
 		if sv, ok := scalarStr(v); ok {
 			c.Env = append(c.Env, "TOOL_"+strings.ToUpper(k)+"="+sv)

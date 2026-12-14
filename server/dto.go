@@ -6,8 +6,8 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/Autumn-27/artex/db"
-	"github.com/Autumn-27/artex/traffic"
+	"streetz/db"
+	"streetz/traffic"
 )
 
 func i64s(v int64) string { return strconv.FormatInt(v, 10) }
@@ -34,6 +34,7 @@ type TaskDTO struct {
 	PinnedAt           string             `json:"pinned_at,omitempty"`
 	Description        string             `json:"description"`
 	Goal               string             `json:"goal"`
+	Targets            []string           `json:"targets"`
 	Status             string             `json:"status"`
 	CreatedAt          string             `json:"created_at"`
 	CreatedUnix        int64              `json:"created_unix"`
@@ -125,6 +126,8 @@ func taskDTO(t *Task, status string) TaskDTO {
 		sourceIDs = append(sourceIDs, i64s(id))
 	}
 	profileIDs := append(make([]int64, 0, len(llmState.ProfileIDs)), llmState.ProfileIDs...)
+	_, description := splitTargetLine(t.Description)
+	_, goal := splitTargetLine(t.Goal)
 	return TaskDTO{
 		ID:                t.ID,
 		ExplorationID:     t.ExpID,
@@ -134,8 +137,9 @@ func taskDTO(t *Task, status string) TaskDTO {
 		CategoryName:      lifecycle.CategoryName,
 		Pinned:            lifecycle.PinnedAt > 0,
 		PinnedAt:          completedRFC(lifecycle.PinnedAt),
-		Description:       t.Description,
-		Goal:              t.Goal,
+		Description:       description,
+		Goal:              goal,
+		Targets:           taskTargets(t.Description, t.Goal),
 		Status:            status,
 		CreatedAt:         rfc3339(time.Unix(t.CreatedAt, 0)),
 		CreatedUnix:       t.CreatedAt,

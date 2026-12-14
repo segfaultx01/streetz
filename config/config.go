@@ -52,7 +52,7 @@ func isGoRunDir(dir string) bool {
 }
 
 func Path() string {
-	if v := strings.TrimSpace(os.Getenv("ARTEX_CONFIG")); v != "" {
+	if v := strings.TrimSpace(os.Getenv("STREETZ_CONFIG")); v != "" {
 		return v
 	}
 	var candidates []string
@@ -80,7 +80,7 @@ func Load() Config {
 
 func SkillDir() string {
 	var d string
-	if v := strings.TrimSpace(os.Getenv("ARTEX_SKILL_DIR")); v != "" {
+	if v := strings.TrimSpace(os.Getenv("STREETZ_SKILL_DIR")); v != "" {
 		d = v
 	} else if v := strings.TrimSpace(Load().SkillDir); v != "" {
 		d = v
@@ -92,8 +92,8 @@ func SkillDir() string {
 }
 
 func PostgresDSN() (dsn, source string, err error) {
-	if v := strings.TrimSpace(os.Getenv("ARTEX_PG_DSN")); v != "" {
-		return v, "env var ARTEX_PG_DSN", nil
+	if v := strings.TrimSpace(os.Getenv("STREETZ_PG_DSN")); v != "" {
+		return v, "env var STREETZ_PG_DSN", nil
 	}
 	db := Load().Database
 	if d := strings.TrimSpace(db.DSN); d != "" {
@@ -102,7 +102,7 @@ func PostgresDSN() (dsn, source string, err error) {
 	if db.Host != "" || db.DBName != "" || db.User != "" {
 		return db.buildDSN(), "config file " + Path() + " (database field)", nil
 	}
-	return "", "", fmt.Errorf("Database configuration not found: env var ARTEX_PG_DSN is not set, and config file %s does not provide database (dsn or host/user/dbname). Create the config file or set the environment variable and retry", Path())
+	return "", "", fmt.Errorf("Database configuration not found: env var STREETZ_PG_DSN is not set, and config file %s does not provide database (dsn or host/user/dbname). Create the config file or set the environment variable and retry", Path())
 }
 
 func (d Database) buildDSN() string {

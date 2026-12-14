@@ -1,16 +1,18 @@
 # syntax=docker/dockerfile:1
+ARG NODE_IMAGE=node:22.23.5-bookworm-slim
+FROM ${NODE_IMAGE} AS node-runtime
+
 FROM python:3.12-slim-bookworm
 
 ARG TARGETARCH
-ARG NODE_IMAGE=node:22.23.5-bookworm-slim
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
       ca-certificates ripgrep curl wget vim git jq unzip tzdata libstdc++6 \
       dnsutils iputils-ping netcat-openbsd inetutils-telnet whois nmap \
     && rm -rf /var/lib/apt/lists/*
 
-COPY --from=${NODE_IMAGE} /usr/local/bin/node /usr/local/bin/node
-COPY --from=${NODE_IMAGE} /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/npm
+COPY --from=node-runtime /usr/local/bin/node /usr/local/bin/node
+COPY --from=node-runtime /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/npm
 RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
     && ln -s ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx \
     && node --version && npm --version
@@ -25,12 +27,20 @@ RUN npm install -g --no-audit --no-fund \
     && npm cache clean --force \
     && rm -rf /var/lib/apt/lists/*
 
+COPY docker/lab-tools.sh docker/xsstrike-requirements.txt /tmp/lab-tools/
+RUN /tmp/lab-tools/lab-tools.sh "${TARGETARCH}" /tmp/lab-tools/xsstrike-requirements.txt \
+    && rm -rf /tmp/lab-tools
+COPY docker/wordlists.sh /tmp/wordlists.sh
+RUN sh /tmp/wordlists.sh && rm -f /tmp/wordlists.sh
+COPY docker/streetz-tools.py /usr/local/bin/streetz-tools
+RUN chmod 0755 /usr/local/bin/streetz-tools
+
 WORKDIR /app
 ENV TZ=UTC
 
-COPY dist/${TARGETARCH}/artex /app/artex
+COPY dist/${TARGETARCH}/streetz /app/streetz
 COPY start.sh /app/start.sh
-RUN chmod +x /app/artex /app/start.sh
+RUN chmod +x /app/streetz /app/start.sh
 COPY skills/ /app/skills/
 
 VOLUME ["/app/data"]

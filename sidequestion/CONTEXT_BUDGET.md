@@ -10,12 +10,12 @@ Fixed on 2026-09-11. The original implementation treated the request JSON charac
 - [OpenCode session compaction](https://github.com/anomalyco/opencode/blob/b3f1a96c6dd7adeb28b36dd11add1998fc84d67b/packages/core/src/session/compaction.ts): estimates the full request, reserves output/buffer room, combines recent content with a rolling summary, and runs summary requests without tools; defaults to a recent budget of 8000 and a summary output cap of 4096 tokens.
 - [OpenCode overflow recovery](https://github.com/anomalyco/opencode/blob/b3f1a96c6dd7adeb28b36dd11add1998fc84d67b/packages/core/src/session/runner/llm.ts): attempts overflow recovery only before assistant output begins; the retried call does not re-enter the same overflow recovery path.
 
-ARTEX adopts the independent output budget, recent content plus rolling summary, and bounded recovery patterns. It preserves norma v0.3.6 structured messages and tool pairing instead of copying Grok's text excerpting, and does not write OpenCode-style main-session compaction events into ARTEX's main transcript.
+Streetz adopts the independent output budget, recent content plus rolling summary, and bounded recovery patterns. It preserves norma v0.3.6 structured messages and tool pairing instead of copying Grok's text excerpting, and does not write OpenCode-style main-session compaction events into Streetz's main transcript.
 
 ## Request Budget and Execution
 
 - Messages continue to use norma's per-content-block UTF-8 byte estimation with a 4/3 safety factor, plus overhead for system prompts, tool schemas, and message framing. This estimate is not an exact model token count.
-- Side-question output defaults to at most 8192 tokens and never exceeds the main config's configured output cap. The server environment variable `ARTEX_BTW_MAX_OUTPUT_TOKENS` can set a cap in the range 256-32768; it does not alter the product default model or main task parameters.
+- Side-question output defaults to at most 8192 tokens and never exceeds the main config's configured output cap. The server environment variable `STREETZ_BTW_MAX_OUTPUT_TOKENS` can set a cap in the range 256-32768; it does not alter the product default model or main task parameters.
 - Input budget equals context window minus output cap and safety margin; unknown windows use the platform default of 200K. The safety margin is 5% of the window, clamped to a minimum of 128 and a maximum of 8192 tokens.
 - Successful Q&As are loaded in batches of at most 20 pairs in ascending ordinal order. At most 20 pairs are retained verbatim, with a token budget of at most 1/4 of the input budget and no more than 16K.
 - Excess Q&As are folded into a rolling summary. Summaries carry source history and context timestamps; historical assistant replies are not equivalent to fresh tool evidence, and the latest main snapshot takes precedence on conflict.
@@ -58,9 +58,9 @@ Verification commands (using an isolated test database only):
 
 ```sh
 go test -race ./sidequestion ./db ./server -run 'TestSide|TestCheckpoint|TestSnapshot|TestBuildRequest|TestService|TestMainSide|TestTaskArchive' -count=1
-go build ./cmd/artex
+go build ./cmd/streetz
 npx tsc --noEmit
 npm run build -- --webpack
 ```
 
-The frontend production build ran in an isolated copy to avoid overwriting the current preview's `.next`. The candidate server binary was placed at `/private/tmp/artex-btw-budget-candidate`, copied to `/private/tmp/artex-btw-preview/artex`, and started; the previous binary was backed up as `artex.before-context-budget` in the same directory.
+The frontend production build ran in an isolated copy to avoid overwriting the current preview's `.next`. The candidate server binary was placed at `/private/tmp/streetz-btw-budget-candidate`, copied to `/private/tmp/streetz-btw-preview/streetz`, and started; the previous binary was backed up as `streetz.before-context-budget` in the same directory.

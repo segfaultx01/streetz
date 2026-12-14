@@ -11,6 +11,7 @@ import {
   FileTextIcon,
   Loader2Icon,
   PencilIcon,
+  PlayIcon,
   ShieldAlertIcon,
   StickyNoteIcon,
 } from "lucide-react";
@@ -18,6 +19,7 @@ import { toast } from "sonner";
 
 import { CopyButton } from "@/components/copy-button";
 import { FindingAutoChat } from "@/components/finding-auto-chat";
+import { FindingReproduceSheet } from "@/components/finding-reproduce-sheet";
 import { FindingReproductionPanel } from "@/components/finding-reproduction-panel";
 import { FindingRetestPanel } from "@/components/finding-retest-panel";
 import { FindingTrafficPanel } from "@/components/finding-traffic-panel";
@@ -36,6 +38,7 @@ import { taskError } from "@/i18n/task-runtime";
 import { useLiveTranslation } from "@/i18n/use-live-translation";
 import { type UITranslate, useUITranslation } from "@/i18n/use-ui-translation";
 import { api } from "@/lib/api";
+import { reproButtonVariant } from "@/lib/retest";
 import { statusMeta } from "@/lib/status";
 import { type Finding, type FindingStatus, MAX_FINDING_REMARK_RUNES, type Severity } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -93,7 +96,10 @@ function FindingDetailInner() {
   const [remarkEditing, setRemarkEditing] = React.useState(false);
   const [remarkDraft, setRemarkDraft] = React.useState("");
   const [remarkSaving, setRemarkSaving] = React.useState(false);
+  const [repro, setRepro] = React.useState<{ autoStart: boolean; focusId?: number } | null>(null);
+  const [panelReload, setPanelReload] = React.useState(0);
   const title = finding?.name || finding?.vulnclass || ui("screen.54b89f90127458");
+  const bumpPanel = () => setPanelReload((value) => value + 1);
 
   const load = React.useCallback(() => {
     if (!id) {
@@ -251,6 +257,17 @@ function FindingDetailInner() {
             <Separator orientation="vertical" className="mx-1 h-4" />
             <StatusBadge domain="severity" value={finding.severity} dot />
             <StatusBadge domain="finding" value={finding.status} dot />
+            {!finding.inherited ? (
+              <Button
+                variant={reproButtonVariant(finding.severity)}
+                size="sm"
+                onClick={() => setRepro({ autoStart: true })}
+                title={ui("repro.actionHint")}
+              >
+                <PlayIcon data-icon="inline-start" />
+                {ui("repro.action")}
+              </Button>
+            ) : null}
             <Button
               variant="outline"
               size="sm"
@@ -602,6 +619,9 @@ function FindingDetailInner() {
                   findingId={id}
                   readOnly={finding.inherited}
                   onCompleted={load}
+                  reloadKey={panelReload}
+                  onReproduce={() => setRepro({ autoStart: true })}
+                  onViewRun={(focusId) => setRepro({ autoStart: false, focusId })}
                 />
               </div>
             </div>
@@ -613,6 +633,21 @@ function FindingDetailInner() {
           </TabsContent>
         </div>
       </Tabs>
+      {repro ? (
+        <FindingReproduceSheet
+          key={repro.focusId ?? "new"}
+          subject={{ findingId: id, findingName: title }}
+          autoStart={repro.autoStart}
+          focusId={repro.focusId}
+          readOnly={finding.inherited}
+          onStarted={bumpPanel}
+          onCompleted={() => {
+            load();
+            bumpPanel();
+          }}
+          onClose={() => setRepro(null)}
+        />
+      ) : null}
       <FindingAutoChat findingId={finding.id} findingTitle={title} open={autoChatOpen} onOpenChange={setAutoChatOpen} />
       <FindingAutoChat
         findingId={finding.id}

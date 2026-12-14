@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"strconv"
 
-	"github.com/Autumn-27/artex/db"
+	"streetz/db"
 )
 
 func (s *Server) taskAssetMapping(w http.ResponseWriter, r *http.Request) {

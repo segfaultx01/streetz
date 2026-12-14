@@ -8,7 +8,7 @@ import (
 	"net/netip"
 	"strings"
 
-	"github.com/Autumn-27/artex/db"
+	"streetz/db"
 )
 
 const maxMCPAccessEntries = 200

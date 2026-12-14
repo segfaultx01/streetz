@@ -9,11 +9,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Autumn-27/artex/agent"
-	"github.com/Autumn-27/artex/db"
-	"github.com/Autumn-27/artex/intercept"
 	"github.com/Autumn-27/norma/permission"
 	actool "github.com/Autumn-27/norma/tool"
+	"streetz/agent"
+	"streetz/db"
+	"streetz/intercept"
 )
 
 func jsonResult(v any) (actool.Result, error) {
@@ -29,6 +29,7 @@ func (s *Server) hostTools() ([]actool.CoreTool, map[string][]string) {
 	tools := append(s.m.HostTools(), s.orchestrationTools()...)
 	tools = append(tools, s.findingRetestTools()...)
 	tools = append(tools, s.platformTools()...)
+	tools = append(tools, s.shodanTools()...)
 	custom, err := s.customTools()
 	if err != nil {
 		log.Printf("[custom-tool] Load failed: %v", err)
@@ -592,6 +593,7 @@ func (s *Server) seedOrchestrationTools() {
 		schema, _ := json.Marshal(t.InputSchema())
 		_ = s.m.PG().SeedTool(t.Name(), t.Description(), schema, autoAgents)
 	}
+	s.seedShodanTools()
 	s.refreshBuiltinToolSchemas()
 	s.seedAutoDefaultBindings()
 	s.seedTaskReopenBindings()
@@ -607,6 +609,7 @@ func (s *Server) seedOrchestrationTools() {
 	s.reseedMainAgentPrompt()
 	s.reseedPlannerPrompt()
 	s.reseedWorkerPrompt()
+	s.reseedWorkerPromptV7()
 	s.seedReporterAgent()
 	s.upgradeReporterTriggerMessage()
 	s.migrateReporterWorkflow()
@@ -706,7 +709,7 @@ func (s *Server) unbindGoalMetDefault() {
 }
 
 func (s *Server) reseedGoalsPrompt() {
-	const flag = "goals_prompt_constraint_step_v1"
+	const flag = "goals_prompt_english_v2"
 	if v, _, _ := s.m.pg.GetSetting(flag); v == "true" {
 		return
 	}
@@ -726,7 +729,7 @@ func (s *Server) reseedGoalsPrompt() {
 		log.Printf("[prompts] Failed to reset goals prompt to new default: %v", err)
 		return
 	}
-	log.Printf("[prompts] Appended new default version for goals prompt (added operational constraint extraction step, one-time)")
+	log.Printf("[prompts] Appended new default version for goals prompt (constraint extraction step and English output, one-time)")
 }
 
 func (s *Server) reseedMainAgentPrompt() {
@@ -778,7 +781,7 @@ func (s *Server) reseedAutoPrompt() {
 }
 
 func (s *Server) reseedPlannerPrompt() {
-	const flag = "planner_prompt_compact_realistic_v2"
+	const flag = "planner_prompt_compact_realistic_v4"
 	if v, _, _ := s.m.pg.GetSetting(flag); v == "true" {
 		return
 	}
@@ -798,11 +801,11 @@ func (s *Server) reseedPlannerPrompt() {
 		log.Printf("[prompts] Failed to reset planner prompt to new default: %v", err)
 		return
 	}
-	log.Printf("[prompts] Appended new default version for planner prompt (streamlined refactor + restrained downgrade dedup + depth-first + negative-verification cap, one-time)")
+	log.Printf("[prompts] Appended new default version for planner prompt (finding context in graph overview, follow-up intents for critical and high findings, English output, one-time)")
 }
 
 func (s *Server) reseedWorkerPrompt() {
-	const flag = "worker_prompt_compact_v4"
+	const flag = "worker_prompt_compact_v6"
 	if v, _, _ := s.m.pg.GetSetting(flag); v == "true" {
 		return
 	}
@@ -822,7 +825,33 @@ func (s *Server) reseedWorkerPrompt() {
 		log.Printf("[prompts] Failed to reset worker prompt to new default: %v", err)
 		return
 	}
-	log.Printf("[prompts] Appended new default version for worker prompt (context lookup consolidated to list_assets/list_findings, removed list_facts/node_detail/asset_neighbors, one-time)")
+	log.Printf("[prompts] Appended new default version for worker prompt (prove the impact of a confirmed finding within the intent, English output, one-time)")
+}
+
+func (s *Server) reseedWorkerPromptV7() {
+	const flag = "worker_prompt_resistance_v7"
+	const mark = "try all bypass techniques for this Intent before drawing conclusions;"
+	if v, _, _ := s.m.pg.GetSetting(flag); v == "true" {
+		return
+	}
+	defer func() { _ = s.m.pg.SetSetting(flag, "true") }()
+	a, err := s.m.pg.GetAgentByKey("worker")
+	if err != nil || a == nil {
+		return
+	}
+	tmpl := agent.BuiltinPromptSeeds()["worker"]
+	if tmpl == "" {
+		return
+	}
+	cur, err := s.m.pg.CurrentPrompt(a.ID)
+	if err == nil && !strings.Contains(cur, mark) {
+		return
+	}
+	if _, err := s.m.pg.ResetPromptToDefault(a.ID, tmpl); err != nil {
+		log.Printf("[prompts] Failed to reset worker prompt to the resistance-ladder default: %v", err)
+		return
+	}
+	log.Printf("[prompts] Appended new default version for worker prompt (resistance ladder for 403/401/429/WAF/blind vectors, one-time)")
 }
 
 const reporterToolCallMessage = "A finding was just registered by report_finding above. Read finding_id (standalone finding record ID) and finding_node_id (exploration node ID) from the returned JSON," +

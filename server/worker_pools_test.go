@@ -12,9 +12,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Autumn-27/artex/agent"
-	"github.com/Autumn-27/artex/db"
 	"github.com/Autumn-27/norma/llm"
+	"streetz/agent"
+	"streetz/db"
 )
 
 func TestExpandWorkerSlotsLegacy(t *testing.T) {
@@ -24,8 +24,8 @@ func TestExpandWorkerSlotsLegacy(t *testing.T) {
 		want  int
 	}{
 		{"configured", 2, 2},
-		{"zero defaults", 0, 3},
-		{"negative defaults", -1, 3},
+		{"zero defaults", 0, 5},
+		{"negative defaults", -1, 5},
 		{"oversized caps", db.MaxTaskWorkerCount + 1, db.MaxTaskWorkerCount},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -388,7 +388,7 @@ func TestDetachedIntentPinnedOwnerUsesPinnedResolver(t *testing.T) {
 		return nil, nil
 	})
 	err = e.runDetachedIntent(context.Background(), task, intentID, "request", "human", "agent")
-	if err == nil || !strings.Contains(err.Error(), "LLM config #12 is unavailable") {
+	if err == nil || !strings.Contains(err.Error(), "LLM config #12 for intent is unavailable") {
 		t.Fatalf("runDetachedIntent err=%v", err)
 	}
 	if pinnedCalls.Load() != 1 || snapshotCalls.Load() != 0 {

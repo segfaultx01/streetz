@@ -22,7 +22,7 @@ func TestMain(m *testing.M) {
 }
 
 func TestGuardChild(t *testing.T) {
-	switch os.Getenv("ARTEX_TEST_GUARD_CHILD") {
+	switch os.Getenv("STREETZ_TEST_GUARD_CHILD") {
 	case "memory":
 		b := make([]byte, 48<<20)
 		for i := 0; i < len(b); i += os.Getpagesize() {
@@ -42,7 +42,7 @@ func TestGuardChild(t *testing.T) {
 
 func child(mode string) *exec.Cmd {
 	cmd := exec.Command(os.Args[0], "-test.run=^TestGuardChild$")
-	cmd.Env = append(os.Environ(), "ARTEX_TEST_GUARD_CHILD="+mode)
+	cmd.Env = append(os.Environ(), "STREETZ_TEST_GUARD_CHILD="+mode)
 	return cmd
 }
 
@@ -79,7 +79,7 @@ func TestWatchdogLimitsDescendantMemory(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	cmd := exec.Command("bash", "-c", `"$1" -test.run='^TestGuardChild$' & wait`, "guard-test", os.Args[0])
-	cmd.Env = append(os.Environ(), "ARTEX_TEST_GUARD_CHILD=memory")
+	cmd.Env = append(os.Environ(), "STREETZ_TEST_GUARD_CHILD=memory")
 	cfg := Config{MemoryLimitMB: 16, PollInterval: 30 * time.Millisecond}.withDefaults()
 	res := run(ctx, cfg, cmd, nil, 0, nil)
 	if !res.MemoryKilled || res.KilledByCgroup || res.TimedOut || res.PeakMemoryBytes <= 16<<20 {

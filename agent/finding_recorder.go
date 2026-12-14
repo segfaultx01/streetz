@@ -3,7 +3,7 @@ package agent
 import (
 	"context"
 
-	"github.com/Autumn-27/artex/db"
+	"streetz/db"
 )
 
 type FindingRecorder interface {

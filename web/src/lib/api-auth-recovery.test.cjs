@@ -13,7 +13,7 @@ function client(fetch) {
   const exports = {};
   const state = { token: "original-admin-token", reloads: 0, requests: [], streams: [] };
   const location = { href: "http://localhost/function/tasks/?page=2", hostname: "localhost", reload: () => state.reloads++ };
-  const document = { cookie: "artex_token=original-admin-token" };
+  const document = { cookie: "streetz_token=original-admin-token" };
   class EventSource {
     constructor(url, options) { this.url = url; this.options = options; this.listeners = {}; state.streams.push(this); }
     addEventListener(name, listener) { this.listeners[name] = listener; }
@@ -34,18 +34,18 @@ function client(fetch) {
 }
 
 const gateFailure = () => new Response('{"error":"请先完成 HTTP Basic Auth 验证","code":"basic_auth_required"}', {
-  status: 401, headers: { "X-Artex-Auth": "basic" },
+  status: 401, headers: { "X-Streetz-Auth": "basic" },
 });
 
 function assertSessionPreserved(c) {
   assert.equal(c.state.token, "original-admin-token");
-  assert.equal(c.document.cookie, "artex_token=original-admin-token");
+  assert.equal(c.document.cookie, "streetz_token=original-admin-token");
   assert.equal(c.location.href, "http://localhost/function/tasks/?page=2");
 }
 
 test("expired Basic gate reloads the current tab and preserves the admin session", async () => {
   const c = client(async () => gateFailure());
-  await assert.rejects(c.http("/version"), /访问验证已过期/);
+  await assert.rejects(c.http("/version"), /Access verification expired/);
   assert.equal(c.state.reloads, 1);
   assert.equal(c.state.requests[0][1].headers.Authorization, "Bearer original-admin-token");
   assertSessionPreserved(c);
@@ -60,7 +60,7 @@ test("concurrent gate failures reload once and stop new polling requests", async
   const results = await Promise.allSettled(requests);
   assert.ok(results.every((r) => r.status === "rejected"));
   assert.equal(c.state.reloads, 1);
-  await assert.rejects(c.http("/tasks"), /访问验证已过期/);
+  await assert.rejects(c.http("/tasks"), /Access verification expired/);
   assert.equal(c.state.requests.length, 3);
   assertSessionPreserved(c);
 });
@@ -73,9 +73,9 @@ test("a late admin 401 cannot clear the token once gate recovery has started", a
     return gateFailure();
   });
   const staleRequest = c.http("/tasks");
-  await assert.rejects(c.http("/version"), /访问验证已过期/);
+  await assert.rejects(c.http("/version"), /Access verification expired/);
   release();
-  await assert.rejects(staleRequest, /访问验证已过期/);
+  await assert.rejects(staleRequest, /Access verification expired/);
   assert.equal(c.state.reloads, 1);
   assertSessionPreserved(c);
 });
@@ -108,7 +108,7 @@ test("uploads and downloads also recover the Basic gate", async () => {
     (c) => c.api.interceptGetToolConfig(),
   ]) {
     const c = client(async () => gateFailure());
-    await assert.rejects(action(c), /访问验证已过期/);
+    await assert.rejects(action(c), /Access verification expired/);
     assert.equal(c.state.reloads, 1);
     assertSessionPreserved(c);
   }

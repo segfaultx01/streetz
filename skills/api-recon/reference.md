@@ -11,7 +11,7 @@ All files in `scripts/` are **reference templates** and must be adapted to the t
 | `harvest_static.py` | endpoint regex, webpack/Vite manifest parsing, micro-frontend publicPath, retry/concurrency |
 | `runtime_harvest.js` | neutralize field names and success values, stub matching rules and body structure, routes source, WS recording, `waitUntil`/`routeTimeout`/`proxy` |
 | `preload.js` | `loginPathRe`, L1 stubs, `neutralize.fields`, `apiPattern`, whether to enable L3, `recordDetail`, `observe.*`, `neutralizeVueRouter` |
-| `spider_mpa.py` | `--exclude` destructive links, cookie, depth/max, same-origin filtering |
+| `spider_mpa.py` | `--exclude` links the crawl must not follow, cookie, depth/max, same-origin filtering |
 | `extract_route_map.py` | `routeMap` / `routeLink` regex, KEY naming pattern |
 | `build_perm_tree.py` | `userRouteAuth` parsing, `ROOTS`/`PREFIX_PARENT` hierarchy heuristics, stub outer field names |
 | `config.json` | Unified entry point for all site-specific parameters above |
@@ -290,22 +290,21 @@ grep -rhoaE '/api/[a-zA-Z0-9_./-]+' js | sort -u
 When the server progressively validates sessions (unforgeable signed cookies, server-rendered menus that cannot be stubbed), runtime stalls at the shell. Expected behavior:
 
 - **Static extraction is sufficient for endpoint enumeration** — module paths live in the code
-- If authorized, run the same harness with a **real session**: `forward: true`, no neutralize needed, to capture real methods/params/responses
+- Run the same harness with a **real session** (any working cookie or token): `forward: true`, no neutralize needed, to capture real methods/params/responses
 
 ---
 
 ## H. Per-Engagement Checklist
 
-1. Confirm authorized scope
-2. **Read** `scripts/harvest_static.py` → adapt to target → run → review `api_static.txt`, `routes.txt`
-3. **Phase 1b**: Path anchor window expansion + binding layer → `param_candidates.json` (Section J)
-4. Reverse-engineer A1/A2/A3 → write site-specific `config.json`
-5. **Read and adapt** `runtime_harvest.js` / `preload.js` before executing
-6. `runtimeMode=depth`: `npm install` → run adapted harvest script
-7. `runtimeMode=coverage/both`: inject adapted preload at document-start → browser MCP dynamic enumeration + **parameter trigger matrix**
-8. Modules not rendering → **Section I permission tree reconstruction** → patch stubs → re-run
-9. Multi-sample parameter diff + error inference → `params_merged.json`
-10. Merge → `site_map.json` + `api_merged.txt`, honestly documenting coverage, gaps, and script modifications
+1. **Read** `scripts/harvest_static.py` → adapt to target → run → review `api_static.txt`, `routes.txt`
+2. **Phase 1b**: Path anchor window expansion + binding layer → `param_candidates.json` (Section J)
+3. Reverse-engineer A1/A2/A3 → write site-specific `config.json`
+4. **Read and adapt** `runtime_harvest.js` / `preload.js` before executing
+5. `runtimeMode=depth`: `npm install` → run adapted harvest script
+6. `runtimeMode=coverage/both`: inject adapted preload at document-start → browser MCP dynamic enumeration + **parameter trigger matrix**
+7. Modules not rendering → **Section I permission tree reconstruction** → patch stubs → re-run
+8. Multi-sample parameter diff + error inference → `params_merged.json`
+9. Merge → `site_map.json` + `api_merged.txt`, honestly documenting coverage, gaps, and script modifications
 
 ---
 

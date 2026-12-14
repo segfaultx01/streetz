@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/Autumn-27/artex/db"
+	"streetz/db"
 )
 
 func (s *Server) listGoals(w http.ResponseWriter, r *http.Request) {

@@ -2142,8 +2142,14 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
         })),
     };
   }
-  if (seg[0] === "exploration" && seg[1] === "findings" && seg[3] === "retests") {
-    const finding = mockFindings.find((item) => item.id === seg[2]);
+  const retestsPath =
+    seg[0] === "exploration" &&
+    seg[3] === "retests" &&
+    (seg[1] === "findings" || seg[1] === "finding-cases");
+  if (retestsPath) {
+    const finding = mockFindings.find(
+      (item) => item.id === (seg[1] === "findings" ? seg[2] : mockFindings[0]?.id),
+    );
     if (!finding) throw new Error("Finding does not exist");
     const findingID = D.findings.findIndex((item) => item.id === finding.id) + 1;
     if (m === "GET") return { retests: structuredClone(mockRetests.filter((item) => item.finding_id === findingID)) };
@@ -2153,11 +2159,12 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
       );
       if (existing) return { retest: structuredClone(existing), created: false };
       const now = new Date().toISOString();
+      const mode = b.mode === "reproduce" ? "reproduce" : "retest";
       const conversationID = mockConversations.reduce((max, item) => Math.max(max, item.id), 0) + 1;
       mockConversations.unshift({
         id: conversationID,
         agent_key: "retester",
-        title: `Retest #${finding.id} · ${finding.name || finding.vulnclass}`,
+        title: `${mode === "reproduce" ? "Reproduce" : "Retest"} #${finding.id} · ${finding.name || finding.vulnclass}`,
         pinned: false,
         created_at: now,
         updated_at: now,
@@ -2168,9 +2175,17 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
         conversation_id: conversationID,
         status: "running",
         verdict: "",
+        mode,
         notes: String(b.notes ?? ""),
         summary: "",
         evidence: "",
+        impact: "",
+        baseline: "",
+        caveats: "",
+        script_path: "",
+        command: "",
+        output: "",
+        script: "",
         error: "",
         created_at: now,
         started_at: now,
@@ -2183,7 +2198,7 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
           worker: "retester",
           ts: now,
           kind: "user",
-          summary: `Please retest vulnerability #${finding.id}`,
+          summary: `Please ${mode} vulnerability #${finding.id}`,
           detail: retest.notes,
         },
         {

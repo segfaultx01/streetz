@@ -188,15 +188,32 @@ const components = (ui: UITranslate): Components => ({
   ol: ({ node, ...p }) => <ol className="my-1 list-decimal space-y-0.5 pl-5" {...p} />,
   strong: ({ node, ...p }) => <strong className="font-semibold" {...p} />,
   a: ({ node, ...p }) => (
-    <a className="text-primary underline underline-offset-2" target="_blank" rel="noreferrer" {...p} />
+    <a className="text-primary underline underline-offset-2" target="_blank" rel="noopener noreferrer" {...p} />
   ),
   img: ({ node, src, alt, ...p }) => {
-    const resolvedSrc =
-      typeof src === "string" && src.startsWith("workspace://")
-        ? `/api/workspace/preview?path=${encodeURIComponent(src.slice("workspace://".length))}`
-        : typeof src === "string" && src.startsWith("findings/screenshots/")
-          ? `/api/workspace/preview?path=${encodeURIComponent(src)}`
-          : src;
+    const raw = typeof src === "string" ? src.trim() : "";
+    const resolvedSrc = raw.startsWith("workspace://")
+      ? `/api/workspace/preview?path=${encodeURIComponent(raw.slice("workspace://".length))}`
+      : raw.startsWith("findings/screenshots/")
+        ? `/api/workspace/preview?path=${encodeURIComponent(raw)}`
+        : raw.startsWith("/api/workspace/preview?")
+          ? raw
+          : null;
+    if (!resolvedSrc) {
+      if (raw.startsWith("https://") || raw.startsWith("http://")) {
+        return (
+          <a
+            href={raw}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-primary underline underline-offset-2"
+          >
+            {alt || raw}
+          </a>
+        );
+      }
+      return <span className="text-muted-foreground">{alt || ui("screen.9ed32db8d64833")}</span>;
+    }
     return (
       <AuthenticatedImage
         {...p}

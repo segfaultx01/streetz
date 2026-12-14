@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -18,7 +19,7 @@ import (
 )
 
 const basicAuthKey = "auth.http_basic"
-const basicAuthCookie = "artex_basic_auth"
+const basicAuthCookie = "streetz_basic_auth"
 const basicAuthTTL = 12 * time.Hour
 const basicAuthSaveTimeout = 10 * time.Second
 
@@ -81,7 +82,7 @@ func validBasicUsername(username string) bool {
 
 func (s *Server) basicAuthSigningKey() []byte {
 	m := hmac.New(sha256.New, s.jwtKey)
-	m.Write([]byte("artex/http-basic-auth/session/v1"))
+	m.Write([]byte("streetz/http-basic-auth/session/v1"))
 	return m.Sum(nil)
 }
 
@@ -94,7 +95,7 @@ func (s *Server) validBasicAuthCookie(r *http.Request, cfg basicAuthConfig) bool
 	_, err = jwt.ParseWithClaims(cookie.Value, claims, func(*jwt.Token) (any, error) {
 		return s.basicAuthSigningKey(), nil
 	}, jwt.WithValidMethods([]string{"HS256"}), jwt.WithExpirationRequired(),
-		jwt.WithAudience("artex-basic-auth"), jwt.WithSubject(cfg.Revision))
+		jwt.WithAudience("streetz-basic-auth"), jwt.WithSubject(cfg.Revision))
 	return err == nil
 }
 
@@ -107,7 +108,7 @@ func (s *Server) setBasicAuthCookie(w http.ResponseWriter, r *http.Request, cfg 
 	if cfg.Enabled {
 		now := time.Now()
 		token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.RegisteredClaims{
-			Subject: cfg.Revision, Audience: jwt.ClaimStrings{"artex-basic-auth"},
+			Subject: cfg.Revision, Audience: jwt.ClaimStrings{"streetz-basic-auth"},
 			IssuedAt: jwt.NewNumericDate(now), ExpiresAt: jwt.NewNumericDate(now.Add(basicAuthTTL)),
 		}).SignedString(s.basicAuthSigningKey())
 		if err != nil {
@@ -132,9 +133,14 @@ func (s *Server) requireBasicAuth(next http.Handler) http.Handler {
 			return
 		}
 		username, password, ok := r.BasicAuth()
-		if !ok || len(password) > maxPasswordBytes || username != cfg.Username ||
-			bcrypt.CompareHashAndPassword([]byte(cfg.PasswordHash), []byte(password)) != nil {
-			w.Header().Set("X-Artex-Auth", "basic")
+		authorized := false
+		if ok && len(password) <= maxPasswordBytes {
+			userMatch := subtle.ConstantTimeCompare([]byte(username), []byte(cfg.Username)) == 1
+			passMatch := bcrypt.CompareHashAndPassword([]byte(cfg.PasswordHash), []byte(password)) == nil
+			authorized = userMatch && passMatch
+		}
+		if !authorized {
+			w.Header().Set("X-Streetz-Auth", "basic")
 			if !strings.HasPrefix(r.URL.Path, "/api/") || r.URL.Path == "/api/basic-auth/check" || r.URL.Path == "/api/health" {
 				w.Header().Set("WWW-Authenticate", `Basic realm="Restricted", charset="UTF-8"`)
 			}

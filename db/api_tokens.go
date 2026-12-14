@@ -25,7 +25,7 @@ const (
 )
 
 const (
-	APITokenPrefix       = "artex_mcp_"
+	APITokenPrefix       = "streetz_mcp_"
 	MaxAPITokenNameRunes = 80
 	MaxAPITokenCompanies = 50
 	MaxAPITokenLimit     = 10000

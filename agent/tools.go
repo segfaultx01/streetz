@@ -7,9 +7,9 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/Autumn-27/artex/db"
 	acperm "github.com/Autumn-27/norma/permission"
 	actool "github.com/Autumn-27/norma/tool"
+	"streetz/db"
 )
 
 func compactIntents(ns []*db.Node, parentsOf, yieldsOf map[int64][]int64) []map[string]any {
@@ -239,6 +239,20 @@ func (t *ToolSet) graphOverview() actool.CoreTool {
 		})
 }
 
+func severityCounts(nodes []*db.Node) map[string]int {
+	counts := map[string]int{}
+	for _, n := range nodes {
+		var p map[string]any
+		_ = json.Unmarshal(n.Payload, &p)
+		if severity, ok := p["severity"].(string); ok && severity != "" {
+			counts[severity]++
+		} else {
+			counts["unknown"]++
+		}
+	}
+	return counts
+}
+
 func (t *ToolSet) graphOverviewData() map[string]any {
 	out := map[string]any{}
 	goals, _ := t.ts.ListByKind(db.KindGoal, 100)
@@ -308,22 +322,38 @@ func (t *ToolSet) graphOverviewData() map[string]any {
 	vulnNodes, _ := t.ts.ListByKind(db.KindFinding, 1000)
 	factNodes, _ := t.ts.ListByKind(db.KindFact, 1000)
 	out["findings_total"] = len(vulnNodes)
+	out["findings_by_severity"] = severityCounts(vulnNodes)
 	out["facts"] = len(factNodes)
-	const findingListCap = 10
-	findingList := make([]map[string]any, 0, findingListCap)
-	for _, n := range vulnNodes {
-		if len(findingList) >= findingListCap {
-			break
-		}
+	const findingListCap = 20
+	capped := vulnNodes
+	if len(capped) > findingListCap {
+		capped = capped[:findingListCap]
+	}
+	nodeIDs := make([]int64, 0, len(capped))
+	for _, n := range capped {
+		nodeIDs = append(nodeIDs, n.ID)
+	}
+	assets, _ := t.ts.NodeAssets(nodeIDs)
+	findingList := make([]map[string]any, 0, len(capped))
+	for _, n := range capped {
 		var fp map[string]any
 		_ = json.Unmarshal(n.Payload, &fp)
-		m := map[string]any{"id": n.ID, "summary": fp["summary"]}
+		m := map[string]any{"id": n.ID, "severity": fp["severity"], "vulnclass": fp["vulnclass"], "summary": fp["summary"]}
+		if name, ok := fp["name"].(string); ok && name != "" {
+			m["name"] = name
+		}
 		if from := factFrom[n.ID]; from > 0 {
 			m["from_intent"] = from
+		}
+		if list := assets[n.ID]; len(list) > 0 {
+			m["assets"] = list
 		}
 		findingList = append(findingList, m)
 	}
 	out["finding_list"] = findingList
+	if len(vulnNodes) > findingListCap {
+		out["findings_more"] = len(vulnNodes) - findingListCap
+	}
 	const recentFactsCap = 20
 	recentFacts := make([]map[string]any, 0, recentFactsCap)
 	for _, n := range factNodes {
@@ -1078,7 +1108,7 @@ func (t *ToolSet) addFinding() actool.CoreTool {
 			if iid <= 0 {
 				iid = t.ownerNode
 			}
-			t.notifyFinding(iid, a.Summary)
+			t.notifyFinding(iid, fmt.Sprintf("[%s] %s: %s", a.Severity, a.VulnClass, a.Summary))
 		} else if t.notify != nil {
 			t.notify()
 		}
